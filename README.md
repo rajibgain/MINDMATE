@@ -2,6 +2,12 @@
 
 **Core Pitch:** **Weak Spot → SM-2 Flashcards → Socratic Study Circle → Verified Peer Tutor**, tracked on one unified mastery record.
 
+## 1-Click Launch Links
+- **Live Interactive Web Demo (GitHub Pages):** https://rajibgain.github.io/MINDMATE/
+  *(Runs client-side directly from `docs/index.html` — owner note: ensure repository visibility is Public or Pro and Pages source is set to **GitHub Actions** or **Deploy from `main` → `/docs`** in Repository Settings → Pages).*
+- **1-Click Full-Stack Live Server (Render Free Tier — Flask + SQLite + Socket.IO):**
+  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/rajibgain/MINDMATE)
+
 Every AI feature (concept maps, flashcards, Feynman teach-back, Socratic study rooms, practice quizzes, and OCR) works **100% locally via deterministic fallbacks** without API keys, and upgrades seamlessly when `GEMINI_API_KEY` or `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` are set.
 
 ## Architecture Highlights

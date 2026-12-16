@@ -498,6 +498,18 @@ function _localAccounts() {
   try { return JSON.parse(localStorage.getItem("mindmate_local_accounts") || "{}"); } catch (_) { return {}; }
 }
 
+function renderOfflineWorkspace() {
+  showAppShell();
+  renderUserHeader();
+  renderLocalStatsFallback();
+  renderStudySetsUI();
+  renderRooms();
+  renderLeaderboard();
+  renderTutors();
+  renderBookings();
+  loadReviewForecast();
+}
+
 async function submitSignIn() {
   setAuthError("");
   const email = $("loginEmail").value.trim().toLowerCase();
@@ -510,12 +522,10 @@ async function submitSignIn() {
     const accounts = _localAccounts();
     const acc = accounts[email];
     if (!acc || acc.password !== password) return setAuthError("Invalid email or password.");
-    state.user = { ...state.user, name: acc.name, email, role_title: acc.role_title, language: acc.language };
+    state.user = { ...state.user, name: acc.name, email, role_title: acc.role_title, language: acc.language, is_admin: false };
     state.authenticated = true;
     localStorage.setItem("mindmate_local_session", email);
-    showAppShell();
-    renderUserHeader();
-    renderLocalStatsFallback();
+    renderOfflineWorkspace();
     notify(`Welcome back, ${acc.name}!`);
     return;
   }
@@ -550,11 +560,9 @@ async function submitSignUp() {
     accounts[email] = { name, email, role_title, language, password };
     localStorage.setItem("mindmate_local_accounts", JSON.stringify(accounts));
     localStorage.setItem("mindmate_local_session", email);
-    state.user = { ...state.user, name, email, role_title, language };
+    state.user = { ...state.user, name, email, role_title, language, is_admin: false };
     state.authenticated = true;
-    showAppShell();
-    renderUserHeader();
-    renderLocalStatsFallback();
+    renderOfflineWorkspace();
     notify(`Account created! Welcome, ${name}.`);
     return;
   }
@@ -573,10 +581,14 @@ async function submitSignUp() {
 async function loginDemo(role = "student") {
   setAuthError("");
   if (!state.backendOnline) {
+    if (role === "admin") {
+      state.user = { ...state.user, id: 5, name: "Dr. Debashis Roy", email: "debashis.roy@mindmate.edu", role_title: "Faculty Coordinator · MCA Dept", is_admin: true };
+    } else {
+      state.user = { ...state.user, id: 1, name: "Aarav Chatterjee", email: "aarav.chatterjee@mindmate.edu", role_title: "MCA Sem 3 · Techno India Univ", is_admin: false };
+    }
     state.authenticated = true;
-    showAppShell();
-    renderUserHeader();
-    renderLocalStatsFallback();
+    renderOfflineWorkspace();
+    notify(role === "admin" ? "Signed in as Dr. Debashis Roy (Faculty Admin)." : "Signed in as Aarav Chatterjee.");
     return;
   }
   await api("demo-login", { role });
@@ -2199,12 +2211,14 @@ async function initApp() {
   }
   renderFocusClock();
 
-  if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+  const isStaticPagesHost = window.location.hostname.endsWith("github.io") || !window.location.protocol.startsWith("http");
+
+  if ("serviceWorker" in navigator && window.location.protocol.startsWith("http") && !isStaticPagesHost) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   try {
-    if (window.location.protocol.startsWith("http")) {
+    if (!isStaticPagesHost) {
       const h = await fetch("/api/health");
       if (h.ok) {
         const info = await h.json();
@@ -2229,13 +2243,7 @@ async function initApp() {
     const acc = _localAccounts()[savedLocalEmail];
     state.user = { ...state.user, name: acc.name, email: savedLocalEmail, role_title: acc.role_title, language: acc.language };
     state.authenticated = true;
-    showAppShell();
-    renderUserHeader();
-    renderLocalStatsFallback();
-    renderStudySetsUI();
-    renderRooms();
-    renderLeaderboard();
-    renderTutors();
+    renderOfflineWorkspace();
   } else {
     showAuthGate("signin");
   }
