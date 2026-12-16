@@ -1,0 +1,288 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role_title TEXT NOT NULL DEFAULT 'Curious Learner',
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    language TEXT NOT NULL DEFAULT 'English',
+    calm_mode INTEGER NOT NULL DEFAULT 0,
+    total_xp INTEGER NOT NULL DEFAULT 0,
+    helpful_count INTEGER NOT NULL DEFAULT 0,
+    focus_minutes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS xp_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    ref_key TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    created_on TEXT NOT NULL DEFAULT (DATE('now')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, source, ref_key)
+);
+
+CREATE TABLE IF NOT EXISTS study_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT 'General',
+    language TEXT NOT NULL DEFAULT 'English',
+    source_notes TEXT NOT NULL DEFAULT '',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    graph_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS concepts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    set_id INTEGER NOT NULL REFERENCES study_sets(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    mastery_score REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS concept_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    set_id INTEGER NOT NULL REFERENCES study_sets(id) ON DELETE CASCADE,
+    source_concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    target_concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    relation TEXT NOT NULL DEFAULT 'connects_to'
+);
+
+CREATE TABLE IF NOT EXISTS flashcards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    set_id INTEGER NOT NULL REFERENCES study_sets(id) ON DELETE CASCADE,
+    concept_id INTEGER REFERENCES concepts(id) ON DELETE SET NULL,
+    concept TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    card_type TEXT NOT NULL DEFAULT 'concept',
+    mastered INTEGER NOT NULL DEFAULT 0,
+    ease REAL NOT NULL DEFAULT 2.5,
+    interval_days INTEGER NOT NULL DEFAULT 0,
+    reps INTEGER NOT NULL DEFAULT 0,
+    last_rating TEXT DEFAULT NULL,
+    due_on TEXT NOT NULL DEFAULT (DATE('now')),
+    due_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS feynman_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    set_id INTEGER REFERENCES study_sets(id) ON DELETE SET NULL,
+    concept_id INTEGER REFERENCES concepts(id) ON DELETE SET NULL,
+    concept TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    clarity_score INTEGER NOT NULL DEFAULT 0,
+    correct_points_json TEXT NOT NULL DEFAULT '[]',
+    gaps_json TEXT NOT NULL DEFAULT '[]',
+    misconceptions_json TEXT NOT NULL DEFAULT '[]',
+    follow_up_question TEXT NOT NULL DEFAULT '',
+    feedback TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    topic TEXT NOT NULL DEFAULT 'Open Study',
+    description TEXT NOT NULL DEFAULT 'Collaborative thinking space',
+    mode TEXT NOT NULL DEFAULT 'normal',
+    focus_active INTEGER NOT NULL DEFAULT 0,
+    pomodoro_started_at TEXT DEFAULT NULL,
+    pomodoro_duration_sec INTEGER NOT NULL DEFAULT 1500,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_members (
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (room_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    msg_type TEXT NOT NULL DEFAULT 'chat',
+    body TEXT NOT NULL,
+    hidden_answer TEXT NOT NULL DEFAULT '',
+    helpful_count INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS message_votes (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (message_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject TEXT NOT NULL DEFAULT 'Biology',
+    difficulty INTEGER NOT NULL DEFAULT 2,
+    concept TEXT NOT NULL DEFAULT 'General',
+    concept_id INTEGER REFERENCES concepts(id) ON DELETE SET NULL,
+    body TEXT NOT NULL,
+    options TEXT NOT NULL,
+    correct INTEGER NOT NULL,
+    explanation TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS exam_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL DEFAULT 'Mixed',
+    mode TEXT NOT NULL DEFAULT 'adaptive',
+    started_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    served_ids_json TEXT NOT NULL DEFAULT '[]',
+    option_maps_json TEXT NOT NULL DEFAULT '{}',
+    answers_json TEXT NOT NULL DEFAULT '{}',
+    confidence_json TEXT NOT NULL DEFAULT '{}',
+    questions_json TEXT NOT NULL DEFAULT '[]',
+    current_difficulty INTEGER NOT NULL DEFAULT 2,
+    tab_switches INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id INTEGER REFERENCES exam_sessions(id) ON DELETE SET NULL,
+    subject TEXT NOT NULL DEFAULT 'Mixed',
+    mode TEXT NOT NULL DEFAULT 'adaptive',
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    duration_sec INTEGER NOT NULL DEFAULT 0,
+    tab_switches INTEGER NOT NULL DEFAULT 0,
+    calibration_json TEXT NOT NULL DEFAULT '{}',
+    counts_for_leaderboard INTEGER NOT NULL DEFAULT 1,
+    taken_on TEXT NOT NULL DEFAULT (DATE('now')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS attempt_concept_stats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    concept TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    is_correct INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS focus_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+    minutes INTEGER NOT NULL CHECK (minutes > 0),
+    label TEXT NOT NULL DEFAULT 'Deep Study',
+    logged_on TEXT NOT NULL DEFAULT (DATE('now')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS achievements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    rule_hint TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    achievement_id INTEGER NOT NULL REFERENCES achievements(id) ON DELETE CASCADE,
+    unlocked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, achievement_id)
+);
+
+CREATE TABLE IF NOT EXISTS tutor_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    subjects TEXT NOT NULL,
+    bio TEXT NOT NULL DEFAULT '',
+    availability TEXT NOT NULL DEFAULT 'Weekdays · Evenings',
+    price INTEGER NOT NULL CHECK (price > 0),
+    verified INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tutor_slots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tutor_id INTEGER NOT NULL REFERENCES tutor_profiles(user_id) ON DELETE CASCADE,
+    day_label TEXT NOT NULL,
+    time_label TEXT NOT NULL,
+    is_booked INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tutor_id INTEGER NOT NULL REFERENCES tutor_profiles(user_id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slot_id INTEGER REFERENCES tutor_slots(id) ON DELETE SET NULL,
+    topic TEXT NOT NULL DEFAULT 'Concept Clarification',
+    slot TEXT NOT NULL DEFAULT 'Flexible',
+    amount INTEGER NOT NULL DEFAULT 0,
+    order_id TEXT,
+    meet_link TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'requested',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tutor_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id INTEGER UNIQUE NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    tutor_id INTEGER NOT NULL REFERENCES tutor_profiles(user_id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    link_page TEXT NOT NULL DEFAULT 'home',
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_polls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_poll_votes (
+    poll_id INTEGER NOT NULL REFERENCES room_polls(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option_idx INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, user_id)
+);
+

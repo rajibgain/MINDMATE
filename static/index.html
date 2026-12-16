@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MindMate — Closed-Loop Learning Studio</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#a3f751">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4/dist/socket.io.min.js" defer></script>
+</head>
+<body>
+  <!-- DEDICATED SIGN IN / SIGN UP GATE -->
+  <div id="authGate" class="auth-gate" style="display:none">
+    <div class="auth-showcase">
+      <div style="display:flex;align-items:center;gap:12px">
+        <svg viewBox="0 0 36 36" width="40" height="40" fill="none" aria-hidden="true">
+          <rect x="2" y="9" width="14" height="18" rx="7" stroke="#a3f751" stroke-width="3.2"/>
+          <rect x="20" y="9" width="14" height="18" rx="4" stroke="#9b8afb" stroke-width="3.2"/>
+          <circle cx="9" cy="18" r="2.6" fill="#a3f751"/>
+          <circle cx="27" cy="18" r="2.6" fill="#f3e09f"/>
+        </svg>
+        <span class="brand-name" style="font-size:28px">MINDMATE</span>
+      </div>
+
+      <h1 class="auth-headline">Turn screen time<span>into smart time.</span></h1>
+      <p class="muted" style="max-width:480px;margin:0">Join MindMate's closed-loop learning studio. Spot your weak concepts, master them with SM-2 flashcards &amp; Feynman teach-back, discuss in Socratic circles, and book verified peer mentors.</p>
+
+      <div class="auth-loop-steps">
+        <div class="auth-step"><b>01 · Weak-Spot Radar</b><span class="tiny">Detects fragile concepts from exams and cards.</span></div>
+        <div class="auth-step"><b>02 · SM-2 &amp; Explain Back</b><span class="tiny">Voice &amp; text Feynman clarity scoring.</span></div>
+        <div class="auth-step"><b>03 · Socratic Circles</b><span class="tiny">Live Socket.IO focus sprints &amp; peer upvotes.</span></div>
+        <div class="auth-step"><b>04 · Verified Mentors</b><span class="tiny">Instant Jitsi Meet micro-sessions.</span></div>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" id="authTabIn" onclick="switchAuthTab('signin')">Sign In</button>
+        <button type="button" class="auth-tab" id="authTabUp" onclick="switchAuthTab('signup')">Create Account</button>
+      </div>
+
+      <div class="auth-alert" id="authError" role="alert"></div>
+
+      <!-- SIGN IN FORM -->
+      <form id="signInForm" onsubmit="event.preventDefault();submitSignIn()">
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div>
+            <label class="tiny" for="loginEmail">Email address</label>
+            <input class="field" id="loginEmail" type="email" autocomplete="email" placeholder="you@university.edu" required style="margin-top:4px">
+          </div>
+          <div>
+            <label class="tiny" for="loginPass">Password</label>
+            <div class="pw-wrap" style="margin-top:4px">
+              <input class="field" id="loginPass" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+              <button type="button" class="pw-toggle" onclick="togglePwVis('loginPass', this)">Show</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <label class="tiny" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+              <input type="checkbox" id="rememberEmail" checked> Remember my email
+            </label>
+            <button type="button" class="tiny" style="color:var(--amber);font-weight:700" onclick="toggleForgotForm(true)">Forgot password?</button>
+          </div>
+          <button type="submit" class="btn" id="signInSubmitBtn" style="width:100%;padding:12px">SIGN IN →</button>
+        </div>
+      </form>
+
+      <!-- FORGOT / RESET PASSWORD FORM -->
+      <form id="forgotForm" style="display:none" onsubmit="event.preventDefault();submitPasswordReset()">
+        <div style="display:flex;flex-direction:column;gap:11px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b style="font-size:14px">Reset Password</b>
+            <button type="button" class="tiny" style="color:var(--muted)" onclick="toggleForgotForm(false)">← Back to Sign In</button>
+          </div>
+          <div>
+            <label class="tiny" for="forgotEmail">Account email</label>
+            <div style="display:flex;gap:6px;margin-top:4px">
+              <input class="field" id="forgotEmail" type="email" placeholder="you@university.edu" required>
+              <button type="button" class="btn secondary small" onclick="requestResetCode()">Send Code</button>
+            </div>
+          </div>
+          <div id="devCodeBanner" class="card-subtle" style="display:none;font-size:12px"></div>
+          <div>
+            <label class="tiny" for="resetCodeInput">6-character reset code</label>
+            <input class="field mono" id="resetCodeInput" placeholder="e.g. A1B2C3" style="margin-top:4px;text-transform:uppercase">
+          </div>
+          <div>
+            <label class="tiny" for="resetNewPass">New password (8+ chars)</label>
+            <input class="field" id="resetNewPass" type="password" minlength="8" placeholder="New strong password" style="margin-top:4px">
+          </div>
+          <button type="submit" class="btn" style="width:100%;padding:11px">UPDATE PASSWORD →</button>
+        </div>
+      </form>
+
+      <!-- SIGN UP FORM -->
+      <form id="signUpForm" style="display:none" onsubmit="event.preventDefault();submitSignUp()">
+        <div style="display:flex;flex-direction:column;gap:11px">
+          <div>
+            <label class="tiny" for="regName">Full name</label>
+            <input class="field" id="regName" type="text" autocomplete="name" placeholder="e.g. Riya Kapoor" required minlength="2" style="margin-top:4px">
+          </div>
+          <div>
+            <label class="tiny" for="regEmail">Email address</label>
+            <input class="field" id="regEmail" type="email" autocomplete="email" placeholder="you@university.edu" required style="margin-top:4px">
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 130px;gap:8px">
+            <div>
+              <label class="tiny" for="regRole">Study focus / role</label>
+              <input class="field" id="regRole" type="text" placeholder="e.g. MCA · Systems" style="margin-top:4px">
+            </div>
+            <div>
+              <label class="tiny" for="regLang">AI language</label>
+              <select class="field" id="regLang" style="margin-top:4px">
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Bengali">Bengali</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="tiny" for="regPass">Password (8+ characters)</label>
+            <div class="pw-wrap" style="margin-top:4px">
+              <input class="field" id="regPass" type="password" autocomplete="new-password" placeholder="At least 8 characters" required minlength="8" oninput="updatePwStrength(this.value)">
+              <button type="button" class="pw-toggle" onclick="togglePwVis('regPass', this)">Show</button>
+            </div>
+            <div class="pw-meter"><i id="pwStrengthBar"></i></div>
+            <div class="tiny" id="pwStrengthText" style="margin-top:3px">Use 8+ chars with letters &amp; numbers</div>
+          </div>
+          <div>
+            <label class="tiny" for="regPassConfirm">Confirm password</label>
+            <input class="field" id="regPassConfirm" type="password" autocomplete="new-password" placeholder="Re-enter password" required style="margin-top:4px">
+          </div>
+          <button type="submit" class="btn" id="signUpSubmitBtn" style="width:100%;padding:12px">CREATE ACCOUNT →</button>
+        </div>
+      </form>
+
+      <div class="auth-divider">Or try a sample profile</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button type="button" class="btn secondary" onclick="loginDemo('student')">AARAV (STUDENT)</button>
+        <button type="button" class="btn ghost" onclick="loginDemo('admin')">DR. ROY (FACULTY)</button>
+      </div>
+      <div class="tiny" id="authModeHint" style="text-align:center;margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div class="shell" id="appShell" style="display:none">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+            <rect x="2" y="9" width="14" height="18" rx="7" stroke="#a3f751" stroke-width="3.2"/>
+            <rect x="20" y="9" width="14" height="18" rx="4" stroke="#9b8afb" stroke-width="3.2"/>
+            <circle cx="9" cy="18" r="2.6" fill="#a3f751"/>
+            <circle cx="27" cy="18" r="2.6" fill="#f3e09f"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">MINDMATE</span>
+          <span class="brand-sub">Closed-Loop Learning</span>
+        </div>
+      </div>
+
+      <div class="nav-section">Closed Loop</div>
+      <nav class="nav">
+        <button type="button" class="active" data-page="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+          <span>Studio Home</span>
+        </button>
+        <button type="button" data-page="study">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>Knowledge Lab</span>
+        </button>
+        <button type="button" data-page="rooms">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span>Study Circles</span>
+        </button>
+        <button type="button" data-page="arena">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Adaptive Exam</span>
+        </button>
+      </nav>
+
+      <div class="nav-section">Commons</div>
+      <nav class="nav">
+        <button type="button" data-page="leaderboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Leaderboard</span>
+        </button>
+        <button type="button" data-page="tutors">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span>Peer Mentoring</span>
+        </button>
+        <button type="button" data-page="progress">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><path d="M18 9l-5 5-4-4-3 3"/></svg>
+          <span>My Progress</span>
+        </button>
+        <button type="button" data-page="admin" id="navAdminBtn" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Admin Verify</span>
+        </button>
+      </nav>
+
+      <div class="side-footer">
+        <strong style="font-size:13px">The Weak-Spot Loop</strong>
+        <p>Spot gaps → SM-2 Cards → Socratic Circle → Verified Tutor on one record.</p>
+        <button type="button" class="btn small" style="width:100%" onclick="openCmdPalette()">Quick Jump (Ctrl+K)</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow" id="todayDate">TODAY · CLOSED-LOOP STUDIO</div>
+          <h1 id="greeting">Welcome to MindMate</h1>
+        </div>
+
+        <div class="topbar-controls">
+          <span class="pill amber" id="offlineBadge" style="display:none">Offline · Queued</span>
+
+          <div class="focus-pill" id="focusPill" title="Deep Focus Pomodoro Timer">
+            <span class="focus-dot"></span>
+            <span class="mono" id="focusDisplay">25:00</span>
+            <button type="button" class="btn ghost small" id="focusToggleBtn" onclick="toggleFocusTimer()">Focus</button>
+            <button type="button" class="btn ghost small" onclick="logFocusEarly()">Log</button>
+          </div>
+
+          <select class="chip-btn" id="langSelect" aria-label="AI Language" onchange="changeLanguage(this.value)" style="padding:6px 10px">
+            <option value="English">EN · English</option>
+            <option value="Hindi">HI · हिन्दी</option>
+            <option value="Bengali">BN · বাংলা</option>
+          </select>
+
+          <button type="button" class="chip-btn" id="calmBtn" onclick="toggleCalmMode()" aria-pressed="false" title="Hide rankings and XP">
+            <span>Calm Mode</span>
+          </button>
+
+          <button type="button" class="chip-btn" id="themeBtn" onclick="toggleTheme()" title="Switch Matiks Dark / Graph Light theme">
+            <span id="themeLabel">Graph Light</span>
+          </button>
+
+          <button type="button" class="chip-btn notif-btn" id="notifBtn" onclick="openNotificationsModal()" title="Notifications &amp; Tutor Alerts">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="notif-count" id="notifBadge" style="display:none">0</span>
+          </button>
+
+          <button type="button" class="profile-btn" onclick="openAccountModal()" title="Account, Profile &amp; Sign Out">
+            <div class="avatar" id="userAvatar">AC</div>
+            <div class="profile-meta">
+              <b id="userName">Aarav Chatterjee</b>
+              <span id="userRole">MCA Sem 3 · Techno India Univ</span>
+            </div>
+          </button>
+        </div>
+      </header>
+
+      <!-- 1. STUDIO HOME -->
+      <section class="page active" id="home">
+        <div class="hero">
+          <div>
+            <div style="display:flex;align-items:center;gap:12px">
+              <svg class="hero-mascot" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                <path d="M22 14l4-7 4 7M34 14l5-8 2 9" stroke="#a3f751" stroke-width="2.6" stroke-linecap="round"/>
+                <rect x="14" y="15" width="36" height="32" rx="7" fill="#9b8afb"/>
+                <rect x="19" y="24" width="11" height="6" rx="2" fill="#ffffff"/>
+                <rect x="34" y="24" width="11" height="6" rx="2" fill="#ffffff"/>
+                <rect x="23" y="26" width="4" height="3" fill="#141416"/>
+                <rect x="37" y="26" width="4" height="3" fill="#141416"/>
+                <path d="M26 37h12" stroke="#141416" stroke-width="2.5" stroke-linecap="round"/>
+                <rect x="21" y="47" width="7" height="9" rx="3" fill="#7d6be0"/>
+                <rect x="36" y="47" width="7" height="9" rx="3" fill="#7d6be0"/>
+              </svg>
+              <span class="pill sky" id="modeBadge">Closed-Loop Learning</span>
+            </div>
+            <h2>Find your weak spot.<span class="hero-accent">Close the loop fast.</span></h2>
+            <p>Turn passive screen time into sharp mastery. Every exam miss, SM-2 card review, Feynman teach-back, study room clue, and mentor booking feeds one record.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn" onclick="showPage('study')">OPEN KNOWLEDGE LAB</button>
+              <button type="button" class="btn secondary" onclick="openStudyTab('feynman')">EXPLAIN IT BACK</button>
+              <button type="button" class="btn ghost" onclick="showPage('arena')">ADAPTIVE EXAM</button>
+            </div>
+          </div>
+
+          <div class="hero-constellation">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
+              <span class="tiny" id="heroGraphLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Concept Constellation</span>
+              <button type="button" class="btn ghost small" onclick="openStudyTab('graph')">Expand →</button>
+            </div>
+            <canvas id="miniGraphCanvas" width="380" height="165"></canvas>
+          </div>
+        </div>
+
+        <div id="onboardingBanner" class="card" style="display:none;margin-top:16px;border-color:var(--amber)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
+            <div>
+              <span class="pill sage">New Account Setup</span>
+              <h3 style="margin:6px 0 4px">Seed your first study set or take a 60s placement check</h3>
+              <div class="tiny">Load starter notes in 1 click or start an adaptive exam so Weak-Spot Radar finds your priority topics.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn small" onclick="quickStartStarter('cs')">Load CS Starter Deck</button>
+              <button type="button" class="btn secondary small" onclick="quickStartStarter('bio')">Load Biology Deck</button>
+              <button type="button" class="btn ghost small" onclick="showPage('arena');startExamSession()">Take Placement Exam →</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h3>Weak-Spot Radar · Top 3 Concepts to Fix Now</h3>
+          <span class="tiny">4-step mastery loop: Cards → Explain → Circle → Cleared</span>
+        </div>
+        <div class="weak-radar" id="weakRadar"></div>
+
+        <div class="grid stats">
+          <div class="card stat">
+            <div class="label">Active streak</div>
+            <strong id="statStreak">0 days</strong>
+            <div class="trend">Exam · Card · Circle · Focus</div>
+          </div>
+          <div class="card stat competitive-only">
+            <div class="label">Global exam rank</div>
+            <strong id="statRank">#—</strong>
+            <div class="trend" id="statExamPoints">0 exam points</div>
+          </div>
+          <div class="card stat">
+            <div class="label">Flashcards due today</div>
+            <strong id="statDueCount">0 / 0</strong>
+            <div class="trend" id="statCardCap">Card XP today: 0 / 100</div>
+          </div>
+          <div class="card stat">
+            <div class="label">Diagnostic accuracy</div>
+            <strong id="statAccuracy">—</strong>
+            <div class="trend" id="statFocusTotal">0 focus min</div>
+          </div>
+        </div>
+
+        <div class="grid two">
+          <div>
+            <div class="section-head">
+              <h3>Upcoming revision</h3>
+              <button type="button" class="btn ghost small" onclick="showPage('study')">Revision planner →</button>
+            </div>
+            <div class="card" id="homeDueBox">
+              <div class="empty-state">Loading revision schedule...</div>
+            </div>
+
+            <div class="section-head">
+              <h3>Recent exam checks</h3>
+              <span class="tiny">Server-timed adaptive history</span>
+            </div>
+            <div class="card" id="homeRecentBox">
+              <div class="empty-state">Complete an adaptive exam to populate insights.</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Daily mission</h3>
+              <span class="pill amber" id="missionReward">Active</span>
+            </div>
+            <div class="card" id="dailyMissionBox" style="margin-bottom:16px"></div>
+
+            <div class="section-head">
+              <h3>Top exam performers</h3>
+              <button type="button" class="btn ghost small" onclick="showPage('leaderboard')">Full board →</button>
+            </div>
+            <div class="card" id="miniRanks"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. KNOWLEDGE LAB -->
+      <section class="page" id="study">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Knowledge Lab</h2>
+            <p class="page-intro">Extract 8–15 connected concepts from notes or images, review via SM-2 spaced repetition (mastered at ≥ 21d), or speak your Feynman explanation.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn ghost small" onclick="loadSampleNotes('cs')">DBMS/OS Sample</button>
+            <button type="button" class="btn ghost small" onclick="loadSampleNotes('bio')">Biology Sample</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+          <div class="deck-strip" id="deckStrip" aria-label="Saved Study Sets" style="margin-bottom:0;flex:1"></div>
+          <button type="button" class="btn ghost small" id="deleteSetBtn" onclick="deleteActiveStudySet()" title="Delete current study set" style="color:var(--rose)">Delete Set</button>
+        </div>
+
+        <div class="grid lab-grid">
+          <div>
+            <div class="card" style="margin-bottom:16px">
+              <h3 style="margin:0 0 12px">1. Add study material</h3>
+              <div class="upload-zone" id="dropZone">
+                <input id="fileInput" type="file" accept=".txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg,.webp">
+                <div style="font-weight:700;margin-bottom:4px">Drop notes, PDF, DOCX, or photo</div>
+                <p class="tiny" style="margin:0 0 12px">Images use Gemini Vision or Tesseract OCR fallback</p>
+                <button type="button" class="btn secondary small" id="browseFileBtn">Choose file</button>
+                <div class="tiny" id="fileName" style="margin-top:8px">No file selected yet.</div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 180px;gap:10px;margin:14px 0 8px">
+                <div>
+                  <label class="tiny" for="setTitleInput">Study set title (optional)</label>
+                  <input class="field" id="setTitleInput" placeholder="e.g. OS Deadlocks">
+                </div>
+                <div>
+                  <label class="tiny" for="subjectSelect">Subject</label>
+                  <select class="field" id="subjectSelect">
+                    <option value="Computer Science">Computer Science</option>
+                    <option value="Biology">Biology</option>
+                    <option value="Mathematics">Mathematics</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="tiny" for="notes">Paste or edit notes</label>
+              <textarea class="field" id="notes" rows="6" style="margin-top:4px" placeholder="Paste lecture notes, definitions, or concepts..."></textarea>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
+                <span class="tiny" id="aiStatusHint">Smart Concept Engine ready</span>
+                <button type="button" class="btn" id="generateSetBtn" onclick="generateStudySet()">Synthesize Map &amp; Cards</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <h3 style="margin:0">7-Day Due Forecast</h3>
+                <span class="tiny" id="forecastMeta">SM-2 Planner</span>
+              </div>
+              <div class="forecast-bars" id="forecastBox"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+              <div>
+                <div class="eyebrow" id="deckSubjectBadge">STUDY SET</div>
+                <h3 id="deckTitle" style="margin:2px 0 4px">Select or create a study set</h3>
+              </div>
+              <div class="tabs" role="tablist">
+                <button type="button" class="tab-btn active" data-studytab="cards" onclick="openStudyTab('cards')">Flashcards</button>
+                <button type="button" class="tab-btn" data-studytab="graph" onclick="openStudyTab('graph')">Knowledge Map</button>
+                <button type="button" class="tab-btn" data-studytab="feynman" onclick="openStudyTab('feynman')">Explain Back</button>
+                <button type="button" class="tab-btn" data-studytab="summary" onclick="openStudyTab('summary')">Summary</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: SM-2 Flashcards -->
+            <div id="tab-cards" class="study-panel">
+              <div id="conceptFilterBar" class="card-subtle" style="display:none;margin-bottom:10px;justify-content:space-between;align-items:center">
+                <span class="tiny" id="conceptFilterLabel">Filtered to concept</span>
+                <button type="button" class="btn ghost small" onclick="clearCardConceptFilter()">Show All Cards</button>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+                <span class="tiny" id="deckMeta">0 cards</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn ghost small" onclick="openCardModal('add')">+ Add Card</button>
+                  <button type="button" class="btn ghost small" onclick="openCardModal('edit')">Edit</button>
+                  <button type="button" class="btn ghost small" onclick="deleteCurrentCard()" style="color:var(--rose)">Delete</button>
+                  <button type="button" class="btn ghost small" onclick="shuffleDeck()">Shuffle</button>
+                  <button type="button" class="btn ghost small" onclick="printCheatSheet()">Print Sheet</button>
+                  <button type="button" class="btn ghost small" onclick="startPracticeFromCurrentSet()">Practice Exam →</button>
+                </div>
+              </div>
+
+              <div class="flash" id="flash" tabindex="0" role="button" aria-label="Flashcard, press Space or click to flip" onclick="flipCard()">
+                <div class="flash-inner">
+                  <div class="face">
+                    <small id="cardTypeBadge">CONCEPT · TAP TO REVEAL</small>
+                    <h3 id="front">Create or select a study set to begin.</h3>
+                    <span class="card-foot">Card <b id="cardNum">0</b> of <b id="totalCards">0</b> · Space to flip</span>
+                  </div>
+                  <div class="face back">
+                    <small id="cardConceptBack">ANSWER</small>
+                    <h3 id="back">—</h3>
+                    <span class="card-foot" id="cardScheduleMeta">Tap to flip back</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sm2-row" aria-label="SM-2 Spaced Repetition Grades">
+                <button type="button" class="sm2-btn again" onclick="rateCard('again')">Again <span>Reset · 0d</span></button>
+                <button type="button" class="sm2-btn" onclick="rateCard('hard')">Hard <span>~1d</span></button>
+                <button type="button" class="sm2-btn good" onclick="rateCard('good')">Good <span>SM-2 step</span></button>
+                <button type="button" class="sm2-btn easy" onclick="rateCard('easy')">Easy <span>Boosted</span></button>
+              </div>
+              <div class="tiny" style="margin-top:8px;text-align:center">Mastered badge &amp; +20 XP unlock once SM-2 interval reaches <b>≥ 21 days</b> (capped at 100 card XP/day).</div>
+
+              <div style="display:flex;justify-content:space-between;margin-top:12px">
+                <button type="button" class="btn ghost small" onclick="prevCard()">← Previous</button>
+                <span class="tiny">Keys: ← / → · 1–4 grade</span>
+                <button type="button" class="btn ghost small" onclick="nextCard()">Next →</button>
+              </div>
+            </div>
+
+            <!-- TAB 2: Knowledge Map (vis-network + canvas fallback) -->
+            <div id="tab-graph" class="study-panel" style="display:none">
+              <div class="graph-wrap">
+                <div id="visNetworkContainer" class="vis-container"></div>
+                <canvas id="conceptGraphCanvas" width="620" height="310" style="display:none"></canvas>
+                <div class="graph-legend">
+                  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                    <span><span style="color:var(--rose)">●</span> Weak (&lt;45%)</span>
+                    <span><span style="color:var(--sky)">●</span> Learning (45–74%)</span>
+                    <span><span style="color:var(--sage)">●</span> Strong (75%+)</span>
+                  </div>
+                  <button type="button" class="btn ghost small" onclick="renderKnowledgeMap()">Fit Map</button>
+                </div>
+              </div>
+              <div class="card-subtle" id="graphNodeInspector" style="margin-top:10px">
+                <span class="tiny">Click any concept node in the Knowledge Map to launch the closed-loop actions: Review Cards, Explain Back, Quick Quiz, Study Circle, or Verified Tutor.</span>
+              </div>
+            </div>
+
+            <!-- TAB 3: Explain It Back (Feynman + Web Speech API) -->
+            <div id="tab-feynman" class="study-panel" style="display:none">
+              <label class="tiny" for="feynmanConceptSelect">Choose concept to explain in your own words</label>
+              <select class="field" id="feynmanConceptSelect" style="margin:5px 0 10px" onchange="$('feynmanResult').innerHTML=''"></select>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <label class="tiny" for="feynmanInput">Your plain-language explanation</label>
+                <button type="button" class="btn ghost small mic-btn" id="micBtn" onclick="toggleSpeechDictation()">🎙 Speak Answer</button>
+              </div>
+              <textarea class="field" id="feynmanInput" rows="5" style="margin-top:5px" placeholder="Explain or dictate the concept simply without textbook jargon..."></textarea>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;flex-wrap:wrap">
+                <span class="tiny">Updates concept mastery; XP awarded once per concept/day</span>
+                <button type="button" class="btn" onclick="submitFeynman()">Evaluate Explanation</button>
+              </div>
+              <div id="feynmanResult" style="margin-top:12px"></div>
+            </div>
+
+            <!-- TAB 4: Smart Summary -->
+            <div id="tab-summary" class="study-panel" style="display:none">
+              <div id="summaryBox" class="card-subtle">
+                <span class="tiny">Generate a study set to view extracted takeaways and core concepts.</span>
+              </div>
+              <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn" onclick="startPracticeFromCurrentSet()">Practice Exam from Notes (0 XP) →</button>
+                <button type="button" class="btn ghost" onclick="exportPortfolio()">Export Portfolio JSON</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. STUDY CIRCLES -->
+      <section class="page" id="rooms">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Study Circles</h2>
+            <p class="page-intro">Live collaborative rooms with Socket.IO presence, shared Pomodoro clocks, Socratic AI hints, +25 XP peer upvotes, and chat-to-flashcards.</p>
+          </div>
+          <button type="button" class="btn" onclick="openCreateRoomModal()">+ New Study Circle</button>
+        </div>
+
+        <div class="grid two">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <h3 style="margin:0">Active circles</h3>
+              <span class="tiny" id="roomCountLabel">0 rooms</span>
+            </div>
+            <input class="field" id="roomSearch" placeholder="Filter circles by topic or name..." oninput="renderRooms()" style="margin-bottom:12px">
+            <div id="roomList"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <h3 id="chatTitle" style="margin:0">Select a circle</h3>
+                  <span class="pill sky" id="roomModePill">Normal</span>
+                  <span class="pill sage" id="presenceBadge">1 online</span>
+                </div>
+                <div class="tiny" id="chatDesc">Join a circle on the left to collaborate.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn ghost small" id="toggleRoomModeBtn" onclick="toggleRoomMode()">Switch Socratic</button>
+                <button type="button" class="chip-btn" id="roomFocusBtn" onclick="toggleRoomPomodoro()">
+                  <span class="mono" id="roomPomodoroDisplay">25:00</span> · Sync Focus
+                </button>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+              <button type="button" class="btn ghost small" id="loadOlderBtn" onclick="loadOlderMessages()">Load Earlier</button>
+              <button type="button" class="btn ghost small" onclick="openCreatePollModal()">+ Concept Poll</button>
+              <button type="button" class="btn ghost small" onclick="summarizeCurrentRoom()">Summarise Room</button>
+              <button type="button" class="btn ghost small" onclick="makeFlashcardsFromChat()">Make Flashcards from Chat</button>
+            </div>
+
+            <div id="roomPollArea"></div>
+            <div id="roomSummaryDrawer" class="card-subtle" style="margin-top:8px;display:none"></div>
+            <div id="pinnedBar" class="card-subtle" style="margin-top:8px;display:none"></div>
+            <div class="chatbox" id="chat"></div>
+            <div class="tiny" id="typingIndicator" style="min-height:18px;margin-bottom:4px"></div>
+
+            <div style="display:flex;gap:8px">
+              <input class="field" id="chatInput" placeholder="Ask, explain, or wrap code in ```backticks```..." oninput="emitTyping()" onkeydown="if(event.key==='Enter')sendMessage(false)">
+              <button type="button" class="btn" onclick="sendMessage(false)">Send</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;flex-wrap:wrap">
+              <span class="tiny">Helpful votes award +25 XP to peer author (no self-votes).</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn secondary small" onclick="sendMessage(true)">Ask MindMate AI</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ADAPTIVE EXAM ENGINE -->
+      <section class="page" id="arena">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Adaptive Timed Exam</h2>
+            <p class="page-intro">5-question server-scored adaptive assessment with shuffled options, server-enforced timer, tab-switch integrity logging, and zero-XP note practice.</p>
+          </div>
+        </div>
+
+        <div class="grid two">
+          <div class="card" id="examCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <select class="field" id="examSubject" style="width:auto">
+                  <option value="All">All Subjects</option>
+                  <option value="Computer Science">Computer Science</option>
+                  <option value="Biology">Biology</option>
+                  <option value="Mathematics">Mathematics</option>
+                </select>
+                <select class="field" id="examMode" style="width:auto">
+                  <option value="adaptive">Adaptive Exam (5m Server Timer)</option>
+                  <option value="ranked">Daily Ranked Check (5m)</option>
+                  <option value="practice_notes">Practice from My Notes (0 XP)</option>
+                </select>
+                <button type="button" class="btn small" onclick="startExamSession()">Start New Session</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <span class="pill rose" id="tabSwitchPill" style="display:none">Tab switches: 0</span>
+                <span class="pill sky mono" id="examTimerPill" style="display:none">05:00</span>
+              </div>
+            </div>
+
+            <div id="examQuestionView">
+              <div class="eyebrow" id="qSubjectBadge">ADAPTIVE ENGINE</div>
+              <h3 id="qTitle" style="margin:4px 0 8px">Click "Start New Session" to begin</h3>
+              <p id="question" style="font-size:18px;font-weight:600;margin:0 0 12px"></p>
+
+              <div class="tiny" style="margin-bottom:4px">1. Rate your confidence before answering:</div>
+              <div class="conf-bar" role="group" aria-label="Confidence calibration">
+                <button type="button" class="conf-pill" data-conf="guessing" onclick="setConfidence('guessing')">Just Guessing</button>
+                <button type="button" class="conf-pill active" data-conf="sure" onclick="setConfidence('sure')">Somewhat Sure</button>
+                <button type="button" class="conf-pill" data-conf="confident" onclick="setConfidence('confident')">Confident</button>
+              </div>
+
+              <div id="options"></div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px">
+                <span class="tiny" id="quizFeedback">Difficulty adapts after every answer (1 Easy → 3 Hard).</span>
+                <button type="button" class="btn" id="nextQ" onclick="submitCurrentAnswer()" disabled>Submit Answer →</button>
+              </div>
+            </div>
+
+            <div id="examResultView" style="display:none"></div>
+          </div>
+
+          <div class="card">
+            <div class="eyebrow">SERVER-INTEGRITY &amp; CALIBRATION</div>
+            <h3 style="margin:4px 0 10px">Fair assessment feeds your Weak-Spot Radar.</h3>
+            <div class="task"><span><strong>Adaptive Difficulty</strong><div class="tiny">Correct answer → harder next; miss → foundational next</div></span><span class="pill sky">Live</span></div>
+            <div class="task"><span><strong>Server Timer &amp; Shuffle</strong><div class="tiny">Answers mapped &amp; scored strictly server-side</div></span><span class="pill sage">Secured</span></div>
+            <div class="task"><span><strong>Tab-Switch Audit</strong><div class="tiny">Focus switches during active exam logged to attempt</div></span><span class="pill amber">Monitored</span></div>
+            <div class="task"><span><strong>Practice From Notes</strong><div class="tiny">Self-test your decks cleanly with 0 leaderboard XP</div></span><span class="pill">0 XP</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. LEADERBOARD -->
+      <section class="page" id="leaderboard">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Exam Leaderboard &amp; Commons</h2>
+            <p class="page-intro">Ranked strictly by verified exam points (same metric displayed on every row). Toggle Weekly or All-Time.</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn small" id="lbAllBtn" onclick="setLeaderboardPeriod('all')">All-Time</button>
+            <button type="button" class="btn ghost small" id="lbWeekBtn" onclick="setLeaderboardPeriod('weekly')">This Week</button>
+            <button type="button" class="btn ghost small" onclick="toggleCalmMode()">Calm Mode</button>
+          </div>
+        </div>
+
+        <div class="grid two">
+          <div class="card">
+            <div class="section-head" style="margin-top:0">
+              <h3 id="lbHeading">All-time exam standings</h3>
+              <span class="pill sage">Exam Points</span>
+            </div>
+            <div id="fullRanks"></div>
+          </div>
+
+          <div class="card">
+            <div class="eyebrow">ANTI-FARMING SAFEGUARDS</div>
+            <h3 style="margin:4px 0 10px">Why rankings stay trustworthy.</h3>
+            <div class="task"><span>Leaderboard metric</span><b>Verified Exam Points</b></div>
+            <div class="task"><span>Flashcard SM-2 mastery (interval ≥ 21d)</span><b>Capped 100 XP/day</b></div>
+            <div class="task"><span>Peer helpfulness endorsement</span><b>+25 XP (no self-votes)</b></div>
+            <div class="task"><span>Practice exam from own notes</span><b>0 Leaderboard XP</b></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. PEER MENTORING -->
+      <section class="page" id="tutors">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Verified Peer Mentoring</h2>
+            <p class="page-intro">Mentors qualify per subject (≥ 80% on 2 exams), publish open time slots, get verified by Admin, and launch instant Jitsi Meet sessions.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn secondary" onclick="openManageSlotsModal()">Manage My Slots</button>
+            <button type="button" class="btn" onclick="openApplyTutorModal()">Become a Peer Mentor</button>
+          </div>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <input class="field" id="tutorSearch" placeholder="Search verified mentors by subject, concept, or name..." oninput="renderTutors()">
+        </div>
+
+        <div class="grid three" id="tutorGrid"></div>
+
+        <div class="grid even-two" style="margin-top:18px">
+          <div class="card">
+            <div class="section-head" style="margin-top:0">
+              <h3>My bookings &amp; Jitsi rooms</h3>
+              <span class="tiny">As Student</span>
+            </div>
+            <div id="bookingList"></div>
+          </div>
+
+          <div class="card">
+            <div class="section-head" style="margin-top:0">
+              <h3>Incoming tutor requests</h3>
+              <span class="tiny">Two-sided Tutor Inbox</span>
+            </div>
+            <div id="incomingTutorList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. MY PROGRESS -->
+      <section class="page" id="progress">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">My Progress</h2>
+            <p class="page-intro">Real-time activity across exams, SM-2 card reviews, study circle messages, and Pomodoro focus blocks.</p>
+          </div>
+          <button type="button" class="btn secondary small" onclick="exportPortfolio()">Export Portfolio JSON</button>
+        </div>
+
+        <div class="grid stats">
+          <div class="card stat"><div class="label">Exams completed</div><strong id="pSessions">0</strong><div class="trend">Adaptive &amp; ranked</div></div>
+          <div class="card stat"><div class="label">Exam accuracy</div><strong id="pAccuracy">—</strong><div class="trend">Server-scored</div></div>
+          <div class="card stat"><div class="label">Helpful endorsements</div><strong id="pHelpful">0</strong><div class="trend">+25 XP per peer vote</div></div>
+          <div class="card stat"><div class="label">Feynman teach-backs</div><strong id="pFeynman">0</strong><div class="trend">Voice &amp; text checks</div></div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <h3 style="margin:0">12-Week Focus &amp; Activity Heatmap</h3>
+              <span class="tiny">Combines Pomodoro minutes, card reviews, and exam sessions across 84 days.</span>
+            </div>
+            <span class="tiny">Less □ ■ ■ ■ More</span>
+          </div>
+          <div class="heatmap" id="heatmapGrid"></div>
+        </div>
+
+        <div class="grid even-two">
+          <div class="card">
+            <h3 style="margin-top:0">Subject mastery</h3>
+            <p class="tiny">Computed from SM-2 mastered cards and verified exam accuracy.</p>
+            <div id="subjectMasteryBox"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-top:0">Achievements rules engine</h3>
+            <div id="achievementsBox"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin-top:0">Weak Spots Conquered (≥ 75% Mastery)</h3>
+          <div id="conqueredBox" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+        </div>
+      </section>
+
+      <!-- 8. ADMIN PANEL (/admin) -->
+      <section class="page" id="admin">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">Admin Verification Console</h2>
+            <p class="page-intro">Verify qualified peer tutor applicants directly from the UI (no manual SQLite edits required).</p>
+          </div>
+          <button type="button" class="btn secondary small" onclick="loadAdminTutors()">Refresh Queue</button>
+        </div>
+        <div class="card" id="adminTutorList">
+          <div class="empty-state">Sign in as Admin to inspect pending tutor verifications.</div>
+        </div>
+      </section>
+
+      <footer class="tiny" style="text-align:center;padding:34px 0 0">
+        MindMate Closed-Loop Studio · Weak Spot → Flashcards → Study Circle → Verified Tutor
+      </footer>
+    </main>
+  </div>
+
+  <!-- MODALS -->
+  <dialog id="accountDialog" class="modal">
+    <div class="modal-head">
+      <h3>Account &amp; Security</h3>
+      <button type="button" class="btn ghost small" onclick="$('accountDialog').close()">Close</button>
+    </div>
+    <div class="card-subtle" style="margin-bottom:14px;display:flex;align-items:center;gap:12px">
+      <div class="avatar" id="accAvatar">DL</div>
+      <div style="flex:1">
+        <b id="accEmail">demo@mindmate.edu</b>
+        <div class="tiny" id="accBadge">Student Account</div>
+      </div>
+      <button type="button" class="btn ghost small" onclick="logoutUser()">Sign Out</button>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
+      <label class="tiny" for="accNameInput">Display name</label>
+      <input class="field" id="accNameInput" placeholder="Your name">
+      <label class="tiny" for="accRoleInput">Study focus / role</label>
+      <input class="field" id="accRoleInput" placeholder="e.g. MCA · Algorithms">
+      <button type="button" class="btn small" onclick="saveProfileDetails()">Save Profile</button>
+    </div>
+
+    <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px">
+      <b style="font-size:13px">Change Password</b>
+      <input class="field" id="curPwInput" type="password" placeholder="Current password">
+      <input class="field" id="newPwInput" type="password" placeholder="New password (8+ characters)">
+      <button type="button" class="btn secondary small" onclick="submitPasswordChange()">Update Password</button>
+    </div>
+  </dialog>
+
+  <dialog id="createRoomDialog" class="modal">
+    <div class="modal-head">
+      <h3>Create a Study Circle</h3>
+      <button type="button" class="btn ghost small" onclick="$('createRoomDialog').close()">Close</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <input class="field" id="newRoomName" placeholder="Circle name (e.g. Deadlocks &amp; OS Lab)">
+      <input class="field" id="newRoomTopic" placeholder="Subject / Topic (e.g. Computer Science)">
+      <select class="field" id="newRoomMode">
+        <option value="normal">Normal Mode (direct AI help)</option>
+        <option value="socratic">Socratic Mode (guiding hint + revealable answer)</option>
+      </select>
+      <textarea class="field" id="newRoomDesc" rows="3" placeholder="What is the focus of this circle?"></textarea>
+      <button type="button" class="btn" onclick="submitCreateRoom()">Create Study Circle</button>
+    </div>
+  </dialog>
+
+  <dialog id="applyTutorDialog" class="modal">
+    <div class="modal-head">
+      <h3>Apply as a Subject Peer Mentor</h3>
+      <button type="button" class="btn ghost small" onclick="$('applyTutorDialog').close()">Close</button>
+    </div>
+    <p class="tiny" style="margin-top:0">Requires scoring <b>≥ 80% on at least 2 exams</b> in the chosen subject, followed by Admin approval.</p>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <select class="field" id="tutorSubjectsInput">
+        <option value="Computer Science">Computer Science</option>
+        <option value="Biology">Biology</option>
+        <option value="Mathematics">Mathematics</option>
+      </select>
+      <input class="field" id="tutorPriceInput" type="number" min="50" step="50" value="300" placeholder="Session price (INR / 30 min)">
+      <input class="field" id="tutorAvailInput" placeholder="Availability (e.g. Weekdays · 6 PM – 9 PM)">
+      <textarea class="field" id="tutorBioInput" rows="3" placeholder="How do you break down tricky concepts?"></textarea>
+      <button type="button" class="btn" onclick="submitTutorApplication()">Submit Application for Admin Review</button>
+    </div>
+  </dialog>
+
+  <dialog id="manageSlotsDialog" class="modal">
+    <div class="modal-head">
+      <h3>Manage Tutor Time Slots</h3>
+      <button type="button" class="btn ghost small" onclick="$('manageSlotsDialog').close()">Close</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input class="field" id="slotDayInput" placeholder="Day (e.g. Sunday)">
+      <input class="field" id="slotTimeInput" placeholder="Time (e.g. 5:00 PM)">
+      <button type="button" class="btn small" onclick="addTutorSlot()">Add</button>
+    </div>
+    <div id="mySlotsList"></div>
+  </dialog>
+
+  <dialog id="bookTutorDialog" class="modal">
+    <div class="modal-head">
+      <h3 id="bookTutorTitle">Book a 30-min Session</h3>
+      <button type="button" class="btn ghost small" onclick="$('bookTutorDialog').close()">Close</button>
+    </div>
+    <p class="tiny" id="bookTutorMeta" style="margin-top:0"></p>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <input class="field" id="bookTopicInput" placeholder="Weak concept or topic to cover...">
+      <select class="field" id="bookSlotSelect"></select>
+      <button type="button" class="btn" onclick="confirmTutorBooking()">Confirm Booking Request</button>
+    </div>
+  </dialog>
+
+  <dialog id="rateBookingDialog" class="modal">
+    <div class="modal-head">
+      <h3>Complete &amp; Rate Session</h3>
+      <button type="button" class="btn ghost small" onclick="$('rateBookingDialog').close()">Close</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <select class="field" id="reviewRating">
+        <option value="5">★★★★★ (5 — Clear &amp; insightful)</option>
+        <option value="4">★★★★☆ (4 — Very helpful)</option>
+        <option value="3">★★★☆☆ (3 — Good)</option>
+        <option value="2">★★☆☆☆ (2 — Needs polish)</option>
+        <option value="1">★☆☆☆☆ (1 — Unclear)</option>
+      </select>
+      <textarea class="field" id="reviewComment" rows="3" placeholder="Short feedback for your peer mentor..."></textarea>
+      <button type="button" class="btn" onclick="submitBookingReview()">Submit Rating</button>
+    </div>
+  </dialog>
+
+  <dialog id="cmdDialog" class="modal">
+    <div class="modal-head">
+      <h3>Quick Jump</h3>
+      <button type="button" class="btn ghost small" onclick="$('cmdDialog').close()">Esc</button>
+    </div>
+    <input class="field" id="cmdSearch" placeholder="Type destination or action..." oninput="renderCmdList()">
+    <div id="cmdList" style="margin-top:12px;display:flex;flex-direction:column;gap:6px"></div>
+  </dialog>
+
+  <dialog id="notifDialog" class="modal">
+    <div class="modal-head">
+      <h3>Activity &amp; Alerts</h3>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn ghost small" onclick="markAllNotifsRead()">Mark all read</button>
+        <button type="button" class="btn ghost small" onclick="$('notifDialog').close()">Close</button>
+      </div>
+    </div>
+    <div id="notifList" style="max-height:360px;overflow-y:auto"></div>
+  </dialog>
+
+  <dialog id="cardCrudDialog" class="modal">
+    <div class="modal-head">
+      <h3 id="cardCrudTitle">Add Flashcard</h3>
+      <button type="button" class="btn ghost small" onclick="$('cardCrudDialog').close()">Close</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <input class="field" id="crudCardConcept" placeholder="Concept name (e.g. Deadlock)">
+      <textarea class="field" id="crudCardQuestion" rows="3" placeholder="Question / front of card"></textarea>
+      <textarea class="field" id="crudCardAnswer" rows="3" placeholder="Answer / back of card"></textarea>
+      <button type="button" class="btn" onclick="submitCardCrud()">Save Flashcard</button>
+    </div>
+  </dialog>
+
+  <dialog id="createPollDialog" class="modal">
+    <div class="modal-head">
+      <h3>Launch Live Concept Poll</h3>
+      <button type="button" class="btn ghost small" onclick="$('createPollDialog').close()">Close</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <input class="field" id="pollQuestionInput" placeholder="Question (e.g. Which condition does lock ordering break?)">
+      <input class="field" id="pollOpt1" placeholder="Option 1">
+      <input class="field" id="pollOpt2" placeholder="Option 2">
+      <input class="field" id="pollOpt3" placeholder="Option 3 (optional)">
+      <input class="field" id="pollOpt4" placeholder="Option 4 (optional)">
+      <button type="button" class="btn" onclick="submitCreatePoll()">Post Poll to Circle</button>
+    </div>
+  </dialog>
+
+  <div id="printSheet"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
