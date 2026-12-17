@@ -47,13 +47,14 @@ erDiagram
 - `users`: added `is_admin`, `language`, `calm_mode`, `helpful_count`, `focus_minutes`
 - `xp_ledger`: `id, user_id, source, ref_key, amount, created_on` (enforces 100/day flashcard cap and once-per-card/concept rules)
 - `concepts` & `concept_edges`: `id, set_id, name, summary, mastery_score`, `source_concept_id, target_concept_id, relation`
-- `flashcards`: added `concept_id, ease, interval_days, due_on, reps`
+- `flashcards`: added `concept_id, ease, interval_days, due_on, reps, last_reviewed_on`
 - `feynman_logs`: added `concept_id, correct_points_json, gaps_json, misconceptions_json, follow_up_question`
 - `rooms`: added `mode ('normal'|'socratic'), focus_active, pomodoro_started_at, pomodoro_duration_sec`
 - `messages` & `message_votes`: added `hidden_answer, helpful_count, pinned` and unique `(message_id, user_id)` vote tracking
 - `questions` & `exam_sessions` & `attempt_concept_stats`: `difficulty, concept, started_at, expires_at, served_ids_json, option_maps_json, tab_switches`
 - `achievements` & `user_achievements`: dynamic achievement rules catalog and unlock timestamps
 - `tutor_slots` & `tutor_reviews` & `bookings.meet_link`: slot booking, Jitsi links, and 1–5 star ratings
+- `notifications`, `password_resets`, `room_polls`, `room_poll_votes`: persistent activity inbox, OTP-style password resets, and live Study Circle polls
 
 ---
 
@@ -74,7 +75,7 @@ erDiagram
 ---
 
 ## 4. Updated Chapter 7 — Automated Test Suite (`test_app.py`)
-Added automated verification for: CSRF enforcement (`403`), rate limiting (`429`), security headers, real `/api/stats` + achievements + 100 XP/day flashcard cap, SM-2 mastery threshold (`interval_days >= 21`), `/api/map/<set_id>` closed-loop nodes, `/api/explain` daily cap, adaptive 5-question exam + late submit rejection (`408`) + tab-switch logging + 0-XP note practice, Socratic rooms + no self-votes (`403`) + room summarize + chat-to-flashcards, per-subject `>=80% × 2` tutor eligibility, `/admin` verification, self-booking block (`400`), Jitsi link generation, and 1–5 booking ratings.
+Added automated verification (13 pytest cases) for: JSON error codes (`400/401/403/404/409/415/429`), CSRF enforcement, rate limiting, security headers, real `/api/stats` + flashcard streak persistence (`last_reviewed_on`) + achievements + 100 XP/day flashcard cap, SM-2 mastery threshold (`interval_days >= 21`), `/api/map/<set_id>` closed-loop nodes, `/api/explain` daily cap, adaptive 5-question exam + duplicate-answer guard + late submit rejection (`408`) + tab-switch logging + 0-XP note practice, Socratic rooms + no self-votes (`403`) + room summarize + chat-to-flashcards with prerequisite edges, per-subject `>=80% × 2` official-exam tutor eligibility, `/admin` verification, self-booking block (`400`), booking state guards, Jitsi link generation, and 1–5 booking ratings.
 
 ---
 

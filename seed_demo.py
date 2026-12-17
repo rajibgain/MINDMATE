@@ -299,7 +299,9 @@ def seed_database(conn: sqlite3.Connection) -> None:
             "Matrices are invertible if and only if their determinant is non-zero.\n"
             "Derivatives measure instantaneous rate of change of a function with respect to a variable.\n"
             "Integrals compute accumulated area or total change over an interval.\n"
-            "Variance measures expected squared deviation from the mean and scales by k^2."
+            "Variance measures expected squared deviation from the mean and scales by k^2.\n"
+            "Limits: Value that a function approaches as the input approaches some point.\n"
+            "Probability quantifies how likely an event is between 0 and 1."
         )
 
         for subj, title, notes in [
@@ -338,11 +340,12 @@ def seed_database(conn: sqlite3.Connection) -> None:
                 interval = 0 if is_weak else 24
                 mastered = 0 if is_weak else 1
                 due_on = today.isoformat() if is_weak else (today + timedelta(days=24)).isoformat()
+                reviewed_on = None if is_weak else (today - timedelta(days=1)).isoformat()
                 conn.execute(
-                    "INSERT INTO flashcards(set_id, concept_id, concept, question, answer, card_type, mastered, ease, interval_days, reps, last_rating, due_on) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO flashcards(set_id, concept_id, concept, question, answer, card_type, mastered, ease, interval_days, reps, last_rating, due_on, last_reviewed_on) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (sid, cid_link, card["concept"], card["question"], card["answer"], card["card_type"],
-                     mastered, 2.5, interval, 0 if is_weak else 4, None if is_weak else "good", due_on),
+                     mastered, 2.5, interval, 0 if is_weak else 4, None if is_weak else "good", due_on, reviewed_on),
                 )
 
         conn.execute(

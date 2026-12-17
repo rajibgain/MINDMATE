@@ -334,3 +334,77 @@ def test_forgot_reset_onboarding_crud_notifications_polls_and_decline(client):
 
     assert client.delete(f"/api/study-sets/{st_set['id']}", headers={"X-CSRF-Token": csrf}).status_code == 200
 
+
+def test_all_json_error_codes_and_safe_int(client):
+    csrf = client.get("/api/csrf").get_json()["csrf_token"]
+    # 401 JSON
+    r401 = client.get("/api/stats")
+    assert r401.status_code == 401 and "error" in r401.get_json()
+    # 400 JSON + safe int validation (must not 500)
+    _register(client, email="err@test.edu")
+    r400 = _csrf_post(client, "/api/focus", json={"minutes": "not-a-number"})
+    assert r400.status_code == 400 and r400.get_json()["code"] == 400
+    # 403 JSON (non-admin)
+    r403 = client.get("/api/admin/tutors")
+    assert r403.status_code == 403 and r403.get_json()["code"] == 403
+    # 404 JSON
+    r404 = client.get("/api/map/999999")
+    assert r404.status_code == 404 and r404.get_json()["code"] == 404
+    # 409 JSON (duplicate email)
+    r409 = _csrf_post(client, "/api/register", json={"name": "Dup", "email": "err@test.edu", "password": "password123"})
+    assert r409.status_code == 409 and r409.get_json()["code"] == 409
+    # 415 JSON (non-JSON payload)
+    r415 = client.post("/api/focus", headers={"X-CSRF-Token": csrf}, data="minutes=10", content_type="text/plain")
+    assert r415.status_code == 415 and r415.get_json()["code"] == 415
+
+
+def test_flashcard_streak_and_chat_to_cards_edges(client):
+    _register(client, email="streak@test.edu")
+    notes = "Deadlock occurs when circular wait blocks process execution.\nPaging divides RAM into frames.\nThrashing stalls CPU work.\nHashing maps keys cleanly."
+    created = _csrf_post(client, "/api/study-sets", json={"notes": notes, "subject": "Computer Science"}).get_json()
+    cid = created["cards"][0]["id"]
+    rev = _csrf_post(client, f"/api/cards/{cid}/review", json={"grade": "easy"})
+    assert rev.status_code == 200 and rev.get_json()["interval_days"] >= 4
+    # Streak must count today's card review even though due_at is 4 days in the future
+    st = client.get("/api/stats").get_json()
+    assert st["streak"] >= 1
+
+    rooms = client.get("/api/rooms").get_json()
+    rid = rooms[0]["id"]
+    _csrf_post(client, f"/api/rooms/{rid}/messages", json={"body": "Semaphores synchronize shared buffers across threads cleanly."})
+    _csrf_post(client, f"/api/rooms/{rid}/messages", json={"body": "Mutex enforces mutual exclusion on critical sections."})
+    chat_set = _csrf_post(client, f"/api/rooms/{rid}/to-flashcards", json={}).get_json()
+    mp = client.get(f"/api/map/{chat_set['id']}").get_json()
+    assert len(mp["edges"]) >= 1 or len(mp["nodes"]) <= 1
+
+
+def test_practice_notes_ineligible_for_tutor_and_booking_guards(client):
+    u = _register(client, name="Nia", email="nia@test.edu")
+    st_set = _csrf_post(client, "/api/study-sets", json={
+        "notes": "Mitosis divides somatic cells.\nMeiosis creates gametes.\nOsmosis moves water.\nEnzyme lowers activation energy.",
+        "subject": "Biology",
+    }).get_json()
+
+    # Two practice-from-notes sessions must NOT satisfy the 2 official exam rule
+    for _ in range(2):
+        p = _csrf_post(client, "/api/exam/practice-from-notes", json={"set_id": st_set["id"]}).get_json()
+        q = p["question"]
+        for _ in range(p["total_questions"]):
+            ans = _csrf_post(client, "/api/exam/answer", json={"session_id": p["session_id"], "question_id": q["id"], "picked_index": 0}).get_json()
+            if ans["done"]:
+                break
+            q = ans["question"]
+        _csrf_post(client, "/api/exam/submit", json={"session_id": p["session_id"]})
+
+    denied = _csrf_post(client, "/api/tutors/apply", json={"subject": "Biology", "price": 250})
+    assert denied.status_code == 403
+
+    # Cannot rate/complete an unconfirmed or declined booking
+    tutors = client.get("/api/tutors").get_json()
+    bk = _csrf_post(client, "/api/bookings", json={"tutor_id": tutors[0]["id"], "topic": "Mitosis"}).get_json()
+    assert _csrf_post(client, f"/api/bookings/{bk['booking_id']}/complete", json={"rating": 5}).status_code == 409
+    assert _csrf_post(client, f"/api/bookings/{bk['booking_id']}/decline", json={}).status_code == 200
+    assert _csrf_post(client, f"/api/bookings/{bk['booking_id']}/confirm", json={}).status_code == 409
+    assert _csrf_post(client, "/api/bookings", json={"tutor_id": u["id"], "topic": "Self"}).status_code in (400, 404)
+
+

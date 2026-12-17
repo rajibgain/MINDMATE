@@ -4,11 +4,11 @@
   "description": "Closed-loop collaborative learning: weak spot -> flashcards -> study circle -> peer tutor.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f1115",
-  "theme_color": "#eab364",
+  "background_color": "#141414",
+  "theme_color": "#a3f751",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23eab364'/%3E%3Ctext x='96' y='132' text-anchor='middle' font-family='Georgia,serif' font-size='112' font-weight='700' fill='%23161411'%3EM%3C/text%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23a3f751'/%3E%3Ctext x='96' y='132' text-anchor='middle' font-family='Georgia,serif' font-size='112' font-weight='700' fill='%23141414'%3EM%3C/text%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml"
     }

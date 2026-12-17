@@ -17,6 +17,17 @@ const SAMPLES = {
       "Thrashing happens when a system spends more time swapping pages than executing instructions.\n" +
       "Hashing maps keys into buckets for O(1) average lookup speed."
   },
+  math: {
+    subject: "Mathematics",
+    title: "Linear Algebra & Probability",
+    notes:
+      "Eigenvalues: Scalar λ such that linear transformation Av equals λv for eigenvector v.\n" +
+      "Bayes Theorem updates prior probability P(H) after observing evidence E via P(H|E).\n" +
+      "Matrices are invertible if and only if their determinant is non-zero.\n" +
+      "Derivatives measure instantaneous rate of change of a function with respect to a variable.\n" +
+      "Integrals compute accumulated area or total change over an interval.\n" +
+      "Variance measures expected squared deviation from the mean and scales by k^2."
+  },
   bio: {
     subject: "Biology",
     title: "Cell Energetics & Genetics",
@@ -32,7 +43,7 @@ const SAMPLES = {
   }
 };
 
-const STOPWORDS = new Set("a an the is are was were be been being in on at to for of by with from as into and or but if then that this these those it its they their which who what when where how why can could will would should has have had do does did not no such more most some many each other than also very through between using produces produce produced converts convert converted stores store stored requires require required keeps keep kept speeds speed used use uses makes make made allows allow allowed reduces reduce halves half process called known given gives takes wait waits waiting happens happen maps map divides occurs occur".split(" "));
+const STOPWORDS = new Set("a an the is are was were be been being in on at to for of by with from as into and or but if then that this these those it its they their which who what when where how why can could will would should has have had do does did not no such more most some many each other than also very through between using produces produce produced converts convert converted stores store stored requires require required keeps keep kept speeds speed used use uses makes make made allows allow allowed reduces reduce halves half process called known given gives takes wait waits waiting happens happen maps map divides divide occurs occur measures measure computes compute updates update guarantees guarantee lowers lower translates translate properties catalysts energy growth change area organelle scalar transformation instantaneous system rate interval value values array number numbers".split(" "));
 
 const state = {
   backendOnline: false,
@@ -83,6 +94,10 @@ function escapeHTML(str) {
   return String(str ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[ch]));
+}
+
+function jsArg(val) {
+  return escapeHTML(JSON.stringify(String(val ?? "")));
 }
 
 function initials(name) {
@@ -153,9 +168,10 @@ function localBuildSet(notes, subject = "General", customTitle = "") {
     const today = new Date().toISOString().slice(0, 10);
     const mColon = sent.match(/^([A-Za-z0-9 \-_/()]{2,46}?)\s*[:\-–]\s+(.+)$/);
     if (mColon) return { id: Date.now() + idx, concept: mColon[1].trim(), question: `What is ${mColon[1].trim()}?`, answer: mColon[2].trim(), card_type: "definition", mastered: 0, reps: 0, interval_days: 0, due_on: today };
-    const mDef = sent.match(/^([A-Za-z0-9 \-_/()]{2,46}?)\s+(?:is|are|occurs|happens|maps|divides|reduces|translates|lowers|stores)\s+(.+)$/i);
+    const mDef = sent.match(/^([A-Za-z0-9 \-_/()]{2,46}?)\s+(?:is|are|occurs|occur|happens|happen|maps|map|divides|divide|reduces|reduce|translates|translate|lowers|lower|stores|store|produces|produce|measures|measure|computes|compute|updates|update|guarantees|guarantee|speeds up)\s+(.+)$/i);
     if (mDef && mDef[1].trim().split(/\s+/).length <= 4 && !STOPWORDS.has(mDef[1].trim().toLowerCase())) {
-      const c = mDef[1].trim();
+      const parts = mDef[1].trim().split(/\s+/);
+      const c = (parts.length === 2 && STOPWORDS.has(parts[1].toLowerCase())) ? parts[0] : mDef[1].trim();
       return { id: Date.now() + idx, concept: c, question: `Explain ${c} from your notes:`, answer: sent, card_type: "concept", mastered: 0, reps: 0, interval_days: 0, due_on: today };
     }
     const mCap = sent.match(/^([A-Z][A-Za-z0-9\-]*(?:\s+[A-Z][A-Za-z0-9\-]*)?)\b/);
@@ -163,12 +179,13 @@ function localBuildSet(notes, subject = "General", customTitle = "") {
     const t = capCandidate || terms[idx] || `Concept ${idx + 1}`;
     return { id: Date.now() + idx, concept: t, question: `Explain ${t} from your notes:`, answer: sent, card_type: "concept", mastered: 0, reps: 0, interval_days: 0, due_on: today };
   });
-  const concepts = [...new Set(cards.map((c) => c.concept))].slice(0, 10).map((name, i) => ({
-    id: Date.now() + 100 + i, name, summary: cards.find((c) => c.concept === name)?.answer || name, mastery_score: i === 0 ? 25 : 70
+  const concepts = [...new Set(cards.map((c) => c.concept))].slice(0, 12).map((name, i) => ({
+    id: Date.now() + 100 + i, name, summary: cards.find((c) => c.concept === name)?.answer || name,
+    mastery_score: /deadlock|thrashing|mitosis|bayes/i.test(name) ? 20 : 80
   }));
   const edges = concepts.slice(1).map((c, idx) => ({ id: idx + 1, source_concept_id: concepts[0].id, target_concept_id: c.id, relation: "prerequisite" }));
   return {
-    id: Date.now(), title: customTitle || `${subject} · ${terms[0] || "Notes"}`, subject, language: state.user.language || "English",
+    id: Date.now() + Math.floor(Math.random() * 1000), title: customTitle || `${subject} · ${terms[0] || "Notes"}`, subject, language: state.user.language || "English",
     source_notes: notes, summary: { takeaways: sents.slice(0, 4), key_terms: terms.slice(0, 8), word_count: notes.split(/\s+/).length, reading_minutes: 1 },
     concepts, edges, cards, mastered_count: 0, due_count: cards.length
   };
@@ -176,16 +193,42 @@ function localBuildSet(notes, subject = "General", customTitle = "") {
 
 function seedLocalFallback() {
   try {
-    const raw = localStorage.getItem("mindmate_studio_v5");
+    const raw = localStorage.getItem("mindmate_studio_v6");
     if (raw) {
       Object.assign(state, JSON.parse(raw));
       return;
     }
+    const cachedSetsRaw = localStorage.getItem("mindmate_cached_sets");
+    if (cachedSetsRaw) {
+      const parsedSets = JSON.parse(cachedSetsRaw);
+      if (Array.isArray(parsedSets) && parsedSets.length) {
+        state.studySets = parsedSets;
+        state.activeSetId = parsedSets[0].id;
+      }
+    }
   } catch (_) {}
-  const cs = localBuildSet(SAMPLES.cs.notes, "Computer Science", SAMPLES.cs.title);
-  const bio = localBuildSet(SAMPLES.bio.notes, "Biology", SAMPLES.bio.title);
-  state.studySets = [cs, bio];
-  state.activeSetId = cs.id;
+  if (!state.studySets.length) {
+    const cs = localBuildSet(SAMPLES.cs.notes, "Computer Science", SAMPLES.cs.title);
+    cs.cards.forEach((c) => {
+      const weak = /deadlock|thrashing/i.test(c.concept);
+      c.mastered = weak ? 0 : 1;
+      c.interval_days = weak ? 0 : 24;
+    });
+    const bio = localBuildSet(SAMPLES.bio.notes, "Biology", SAMPLES.bio.title);
+    bio.cards.forEach((c) => {
+      const weak = /mitosis/i.test(c.concept);
+      c.mastered = weak ? 0 : 1;
+      c.interval_days = weak ? 0 : 24;
+    });
+    const math = localBuildSet(SAMPLES.math.notes, "Mathematics", SAMPLES.math.title);
+    math.cards.forEach((c) => {
+      const weak = /bayes/i.test(c.concept);
+      c.mastered = weak ? 0 : 1;
+      c.interval_days = weak ? 0 : 24;
+    });
+    state.studySets = [cs, bio, math];
+    state.activeSetId = cs.id;
+  }
   state.rooms = [
     { id: 1, name: "Systems & DBMS Circle", topic: "Computer Science", description: "OS Deadlocks, SQL 3NF normalization & B+ Tree tuning.", mode: "socratic", members: 7, focus_active: 1 },
     { id: 2, name: "Cell Biology & Genetics Lab", topic: "Biology", description: "Cellular respiration, mitosis vs meiosis & enzyme kinetics.", mode: "normal", members: 7, focus_active: 0 },
@@ -220,11 +263,31 @@ function seedLocalFallback() {
     { id: 4, name: "Priya Mehta", exam_points: 9, accuracy: 90, helpful_count: 13 },
     { id: 1, name: "Aarav Chatterjee", exam_points: 7, accuracy: 70, helpful_count: 7 }
   ];
+  state._localPolls = {
+    1: [{ id: 1, question: "Which Coffman condition does global lock ordering eliminate?", options: ["Mutual Exclusion", "Hold and Wait", "Circular Wait", "No Preemption"], counts: [0, 1, 3, 0], total_votes: 4, my_vote: null }],
+    2: [{ id: 2, question: "How many haploid cells result from meiosis?", options: ["Two diploid", "Two haploid", "Four haploid", "Four diploid"], counts: [0, 0, 2, 0], total_votes: 2, my_vote: 2 }]
+  };
+  state._localNotifs = [
+    { id: 1, kind: "booking", title: "Session Confirmed with Arjun Shah", body: "Thursday 7:30 PM — Deadlock Prevention Jitsi link is ready.", link_page: "tutors", is_read: 0 },
+    { id: 2, kind: "xp", title: "+25 XP Helpful Endorsement", body: "Priya Mehta endorsed your note on Meiosis crossing-over.", link_page: "rooms", is_read: 0 }
+  ];
+  state._localAdminTutors = [
+    { id: 6, name: "Kabir Sen", email: "kabir.sen@mindmate.edu", subjects: "Computer Science · Paging · Virtual Memory", bio: "MCA Sem 2 topper awaiting Faculty Coordinator approval.", price: 200, verified: 0 },
+    { id: 3, name: "Arjun Shah", email: "arjun.shah@mindmate.edu", subjects: "Computer Science · Deadlock · 3NF · SQL Indexing", bio: "PostgreSQL query optimization mentor.", price: 250, verified: 1 },
+    { id: 2, name: "Riya Kapoor", email: "riya.kapoor@mindmate.edu", subjects: "Mathematics · Calculus · Linear Algebra · Probability", bio: "Visual-first proof coach.", price: 350, verified: 1 }
+  ];
 }
 
 function saveLocalFallback() {
   if (state.backendOnline) return;
-  try { localStorage.setItem("mindmate_studio_v5", JSON.stringify({ user: state.user, studySets: state.studySets, activeSetId: state.activeSetId, rooms: state.rooms, _localMsgs: state._localMsgs, bookings: state.bookings })); } catch (_) {}
+  try {
+    localStorage.setItem("mindmate_studio_v6", JSON.stringify({
+      user: state.user, studySets: state.studySets, activeSetId: state.activeSetId,
+      rooms: state.rooms, _localMsgs: state._localMsgs, _localPolls: state._localPolls,
+      _localNotifs: state._localNotifs, _localAdminTutors: state._localAdminTutors,
+      bookings: state.bookings, leaderboard: state.leaderboard
+    }));
+  } catch (_) {}
 }
 
 /* ---------- Navigation, Theme, Language, Calm Mode, Command Palette ---------- */
@@ -331,6 +394,7 @@ function runCmd(idx) {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (!state.authenticated) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     openCmdPalette();
@@ -512,6 +576,8 @@ function renderOfflineWorkspace() {
   renderLocalStatsFallback();
   renderStudySetsUI();
   renderRooms();
+  renderChatMessages(true);
+  renderLocalPolls();
   renderLeaderboard();
   renderTutors();
   renderBookings();
@@ -721,7 +787,7 @@ function renderStatsWidgets(st) {
   $("dailyMissionBox").innerHTML = `
     <b>${escapeHTML(dm.title)}</b>
     <p class="tiny" style="margin:8px 0 12px">Completing this closes today's weak-spot loop without grinding.</p>
-    <button type="button" class="btn small" onclick="${dm.action === "explain" ? "openStudyTab('feynman')" : `showPage('${escapeHTML(dm.action)}')`}">Launch Mission →</button>
+    <button type="button" class="btn small" onclick="${dm.action === "explain" ? "openStudyTab('feynman')" : `showPage(${jsArg(dm.action)})`}">Launch Mission →</button>
   `;
 
   // Recent exam checks
@@ -744,7 +810,7 @@ function renderStatsWidgets(st) {
   for (let c = 0; c < 12; c++) {
     const slice = (st.heatmap || []).slice(c * 7, c * 7 + 7);
     cols.push(`<div class="heat-col">${slice.map((cell) =>
-      `<div class="heat-cell ${cell.intensity ? "l" + cell.intensity : ""}" title="${cell.date}: ${cell.minutes} min"></div>`
+      `<div class="heat-cell ${cell.intensity ? "l" + cell.intensity : ""}" title="${escapeHTML(cell.date)}: ${cell.minutes} min"></div>`
     ).join("")}</div>`);
   }
   $("heatmapGrid").innerHTML = cols.join("");
@@ -789,19 +855,65 @@ async function quickStartStarter(key) {
 }
 
 function renderLocalStatsFallback() {
-  const allCards = state.studySets.flatMap((s) => s.cards);
-  const weak = state.studySets.flatMap((s) => s.concepts.map((c) => ({
+  const today = new Date().toISOString().slice(0, 10);
+  const allCards = state.studySets.flatMap((s) => s.cards || []);
+  const dueCards = allCards.filter((c) => (c.due_on || today) <= today);
+  const subjMap = {};
+  for (const s of state.studySets) {
+    const bucket = subjMap[s.subject] || { m: 0, t: 0 };
+    for (const c of s.cards || []) {
+      bucket.t += 1;
+      if (c.mastered || (c.interval_days || 0) >= 21) bucket.m += 1;
+    }
+    subjMap[s.subject] = bucket;
+  }
+  const subject_mastery = Object.entries(subjMap).map(([subject, b]) => ({
+    subject, percent: b.t ? Math.round((b.m / b.t) * 100) : 0, cards_mastered: b.m, cards_total: b.t
+  }));
+  const weak = state.studySets.flatMap((s) => (s.concepts || []).map((c) => ({
     concept_id: c.id, set_id: s.id, name: c.name, summary: c.summary, mastery_score: c.mastery_score, subject: s.subject,
-    recommended_room: state.rooms[0], recommended_tutor: state.tutors[0]
+    recommended_room: state.rooms.find((r) => (r.topic || "").toLowerCase().includes((s.subject || "").toLowerCase())) || state.rooms[0],
+    recommended_tutor: state.tutors.find((t) => t.subjects.toLowerCase().includes((s.subject || "").toLowerCase())) || state.tutors[0],
+    loop_steps: {
+      cards_done: (s.cards || []).some((k) => k.concept.toLowerCase() === c.name.toLowerCase() && k.last_rating),
+      explained_done: c.mastery_score >= 70,
+      circle_done: false,
+      retested_done: c.mastery_score >= 75
+    }
   }))).sort((a, b) => a.mastery_score - b.mastery_score).slice(0, 3);
+  const conquered = state.studySets.flatMap((s) => (s.concepts || []).filter((c) => c.mastery_score >= 75).map((c) => ({
+    concept_id: c.id, name: c.name, mastery_score: c.mastery_score, subject: s.subject
+  }))).slice(0, 6);
+  const lb = state.leaderboard || [];
+  const rankIdx = lb.findIndex((p) => p.name === state.user.name);
+  const meRow = lb[rankIdx] || { exam_points: 0, accuracy: 0 };
+  const unreadCount = (state._localNotifs || []).filter((n) => !n.is_read).length;
   renderStatsWidgets({
-    user: state.user, streak: state.user.streak_days || 3, global_rank: 3, exam_points: 3,
-    flashcards_total: allCards.length, flashcards_due: allCards.filter((c) => !c.mastered).length,
-    flashcard_xp_today: 0, flashcard_xp_cap: 100, accuracy: 80, sessions_completed: 1, feynman_count: 0,
-    weak_spots: weak, upcoming_revision: state.studySets.map((s) => ({ set_id: s.id, title: s.title, subject: s.subject, due_count: s.cards.length, total_cards: s.cards.length })),
-    daily_mission: { title: "Review weak spot concepts", action: "study", reward: "+20 XP" },
-    recent_attempts: [], heatmap: Array.from({ length: 84 }, (_, i) => ({ date: `Day ${i}`, intensity: i > 79 ? 2 : 0, minutes: i > 79 ? 25 : 0 })),
-    subject_mastery: [{ subject: "Computer Science", percent: 55 }], achievements: [{ title: "Century Deck", description: "100+ flashcards", rule_hint: "100+ cards", unlocked: false }]
+    user: state.user, streak: state.user.streak_days || 4,
+    global_rank: rankIdx >= 0 ? rankIdx + 1 : lb.length + 1,
+    exam_points: meRow.exam_points || 0,
+    flashcards_total: allCards.length, flashcards_due: dueCards.length,
+    flashcard_xp_today: state.user._localCardXpToday || 0, flashcard_xp_cap: 100,
+    accuracy: meRow.accuracy || 0, sessions_completed: state.user._localSessions || 2, feynman_count: state.user._localFeynman || 1,
+    unread_notifications: unreadCount,
+    weak_spots: weak, conquered_spots: conquered,
+    upcoming_revision: state.studySets.map((s) => ({
+      set_id: s.id, title: s.title, subject: s.subject,
+      due_count: (s.cards || []).filter((c) => (c.due_on || today) <= today).length, total_cards: (s.cards || []).length
+    })),
+    daily_mission: dueCards.length
+      ? { title: `Clear ${Math.min(5, dueCards.length)} due spaced-repetition cards`, action: "study", reward: "+20 XP upon card mastery" }
+      : { title: weak[0] ? `Strengthen weak concept: ${weak[0].name}` : "Take an adaptive practice check", action: weak[0] ? "explain" : "arena", reward: "Raises concept mastery" },
+    recent_attempts: state._localAttempts || [],
+    heatmap: Array.from({ length: 84 }, (_, i) => ({ date: `Day ${i + 1}`, intensity: i > 78 ? ((i % 3) + 1) : 0, minutes: i > 78 ? 25 : 0 })),
+    subject_mastery,
+    achievements: [
+      { title: "Century Deck", description: "Created 100+ flashcards across your sets", rule_hint: "100+ cards", unlocked: allCards.length >= 100 },
+      { title: "7-Day Rhythm", description: "7 consecutive days of learning activity", rule_hint: "7-day streak", unlocked: (state.user.streak_days || 0) >= 7 },
+      { title: "Commons Top 10", description: "Ranked in top 10 by verified exam points", rule_hint: "Top 10 rank", unlocked: (meRow.exam_points || 0) > 0 },
+      { title: "Helpful Teammate", description: "5+ helpful endorsements in Study Circles", rule_hint: "5+ endorsements", unlocked: (state.user.helpful_count || 0) >= 5 },
+      { title: "Unhurried Mind", description: "Logged 60+ deep Pomodoro focus minutes", rule_hint: "60+ focus min", unlocked: (state.user.focus_minutes || 0) >= 60 }
+    ]
   });
 }
 
@@ -834,10 +946,10 @@ function renderWeakSpotRadar(spots) {
           <div class="loop-step ${ls.retested_done ? "done" : ""}">${ls.retested_done ? "✓" : "4."} Clear</div>
         </div>
         <div class="weak-actions">
-          <button type="button" class="btn ghost small" onclick="goConceptCards(${w.set_id}, '${escapeHTML(w.name)}')">Cards</button>
-          <button type="button" class="btn ghost small" onclick="goConceptExplain(${w.set_id}, ${w.concept_id}, '${escapeHTML(w.name)}')">Explain</button>
+          <button type="button" class="btn ghost small" onclick="goConceptCards(${w.set_id}, ${jsArg(w.name)})">Cards</button>
+          <button type="button" class="btn ghost small" onclick="goConceptExplain(${w.set_id}, ${w.concept_id}, ${jsArg(w.name)})">Explain</button>
           ${roomId ? `<button type="button" class="btn ghost small" onclick="goConceptRoom(${roomId})">Circle</button>` : ""}
-          <button type="button" class="btn small" onclick="goConceptTutor('${escapeHTML(tutorSubject)}')">Tutor</button>
+          <button type="button" class="btn small" onclick="goConceptTutor(${jsArg(tutorSubject)})">Tutor</button>
         </div>
       </div>
     `;
@@ -934,24 +1046,33 @@ async function generateStudySet() {
   if (!notes) return notify("Add or paste some notes first.");
   const subject = $("subjectSelect").value;
   const title = $("setTitleInput").value.trim();
-
-  if (state.backendOnline && state.authenticated) {
-    const created = await api("study-sets", { notes, subject, title, language: state.user.language });
+  const btn = $("generateSetBtn");
+  if (btn) btn.disabled = true;
+  try {
+    if (state.backendOnline && state.authenticated) {
+      const created = await api("study-sets", { notes, subject, title, language: state.user.language });
+      state.studySets.unshift(created);
+      state.activeSetId = created.id;
+      state.cardIndex = 0;
+      state.cardConceptFilter = null;
+      renderStudySetsUI();
+      await loadStatsAndDashboard();
+      notify(`Synthesized ${created.concepts.length} concepts & ${created.cards.length} cards.`);
+      return;
+    }
+    const created = localBuildSet(notes, subject, title);
     state.studySets.unshift(created);
     state.activeSetId = created.id;
     state.cardIndex = 0;
     state.cardConceptFilter = null;
+    saveLocalFallback();
     renderStudySetsUI();
-    await loadStatsAndDashboard();
+    renderLocalStatsFallback();
+    loadReviewForecast();
     notify(`Synthesized ${created.concepts.length} concepts & ${created.cards.length} cards.`);
-    return;
+  } finally {
+    if (btn) btn.disabled = false;
   }
-  const created = localBuildSet(notes, subject, title);
-  state.studySets.unshift(created);
-  state.activeSetId = created.id;
-  saveLocalFallback();
-  renderStudySetsUI();
-  notify(`Synthesized ${created.concepts.length} concepts.`);
 }
 
 function selectStudySet(id) {
@@ -987,8 +1108,11 @@ function filteredCards() {
   const set = activeSet();
   if (!set) return [];
   if (!state.cardConceptFilter) return set.cards;
-  const match = set.cards.filter((c) => (c.concept || "").toLowerCase() === state.cardConceptFilter.toLowerCase());
-  return match.length ? match : set.cards;
+  const fl = state.cardConceptFilter.toLowerCase();
+  const exact = set.cards.filter((c) => (c.concept || "").toLowerCase() === fl);
+  if (exact.length) return exact;
+  const mention = set.cards.filter((c) => (c.answer || "").toLowerCase().includes(fl) || (c.question || "").toLowerCase().includes(fl));
+  return mention.length ? mention : set.cards;
 }
 
 function renderCurrentCard() {
@@ -1105,6 +1229,7 @@ async function deleteCurrentCard() {
   if (!state.backendOnline) saveLocalFallback();
   renderStudySetsUI();
   if (state.backendOnline && state.authenticated) await loadStatsAndDashboard();
+  else { renderLocalStatsFallback(); renderMiniGraph(); }
   notify("Flashcard deleted.");
 }
 
@@ -1120,6 +1245,7 @@ async function deleteActiveStudySet() {
   if (!state.backendOnline) saveLocalFallback();
   renderStudySetsUI();
   if (state.backendOnline && state.authenticated) await loadStatsAndDashboard();
+  else { renderLocalStatsFallback(); renderMiniGraph(); }
   notify(`Deleted study set "${set.title}".`);
 }
 
@@ -1143,35 +1269,63 @@ function printCheatSheet() {
   window.print();
 }
 
+function _queueOfflineCardReview(card, grade) {
+  const q = JSON.parse(localStorage.getItem("mindmate_offline_reviews") || "[]");
+  q.push({ card_id: card.id, grade });
+  localStorage.setItem("mindmate_offline_reviews", JSON.stringify(q));
+  $("offlineBadge").style.display = "inline-flex";
+  notify(`Offline: queued "${grade}" review for ${card.concept}.`);
+}
+
 async function rateCard(grade) {
   const cards = filteredCards();
   const card = cards[state.cardIndex];
   if (!card) return;
 
   if (!navigator.onLine && state.backendOnline) {
-    const q = JSON.parse(localStorage.getItem("mindmate_offline_reviews") || "[]");
-    q.push({ card_id: card.id, grade });
-    localStorage.setItem("mindmate_offline_reviews", JSON.stringify(q));
-    $("offlineBadge").style.display = "inline-flex";
-    notify(`Offline: queued "${grade}" review for ${card.concept}.`);
+    _queueOfflineCardReview(card, grade);
     nextCard();
     return;
   }
 
   if (state.backendOnline && state.authenticated) {
-    const res = await api(`cards/${card.id}/review`, { grade });
-    Object.assign(card, { reps: res.reps, interval_days: res.interval_days, ease: res.ease, mastered: res.mastered, due_on: res.due_on, last_rating: grade });
-    renderCurrentCard();
-    loadReviewForecast();
-    loadStatsAndDashboard();
-    notify(res.xp_gained ? `Mastered (≥21d)! +${res.xp_gained} XP` : `SM-2 scheduled in ${res.interval_days}d (${grade}).`);
-    nextCard();
-    return;
+    try {
+      const res = await api(`cards/${card.id}/review`, { grade });
+      Object.assign(card, { reps: res.reps, interval_days: res.interval_days, ease: res.ease, mastered: res.mastered, due_on: res.due_on, last_rating: grade });
+      renderCurrentCard();
+      loadReviewForecast();
+      loadStatsAndDashboard();
+      notify(res.xp_gained ? `Mastered (≥21d)! +${res.xp_gained} XP` : `SM-2 scheduled in ${res.interval_days}d (${grade}).`);
+      nextCard();
+      return;
+    } catch (err) {
+      if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(err.message || "")) {
+        _queueOfflineCardReview(card, grade);
+        nextCard();
+        return;
+      }
+      throw err;
+    }
   }
-  card.interval_days = grade === "again" ? 0 : (grade === "easy" ? 21 : 6);
-  card.mastered = card.interval_days >= 21 ? 1 : 0;
+  let reps = Number(card.reps || 0);
+  let interval = Number(card.interval_days || 0);
+  let ease = Number(card.ease || 2.5);
+  if (grade === "again") { reps = 0; interval = 0; ease = Math.max(1.3, ease - 0.2); }
+  else if (grade === "hard") { reps = Math.max(1, reps); interval = interval ? Math.max(1, Math.round(interval * 1.2)) : 1; ease = Math.max(1.3, ease - 0.15); }
+  else if (grade === "easy") { reps += 1; interval = reps === 1 ? 4 : reps === 2 ? 12 : Math.max(5, Math.round(interval * ease * 1.35)); ease = Math.min(3.0, ease + 0.15); }
+  else { reps += 1; interval = reps === 1 ? 1 : reps === 2 ? 6 : Math.max(2, Math.round(interval * ease)); }
+  const dueDt = new Date(Date.now() + interval * 86400000).toISOString().slice(0, 10);
+  Object.assign(card, { reps, interval_days: interval, ease: Number(ease.toFixed(2)), mastered: interval >= 21 ? 1 : 0, due_on: dueDt, last_rating: grade });
+  const set = activeSet();
+  const cNode = set?.concepts?.find((x) => x.name.toLowerCase() === (card.concept || "").toLowerCase());
+  if (cNode) {
+    cNode.mastery_score = card.mastered ? Math.max(cNode.mastery_score || 0, 85) : Math.max(cNode.mastery_score || 0, Math.min(75, interval * 5));
+  }
   saveLocalFallback();
   renderCurrentCard();
+  loadReviewForecast();
+  renderLocalStatsFallback();
+  notify(card.mastered ? "Mastered (≥21d)! +20 XP" : `SM-2 scheduled in ${interval}d (${grade}).`);
   nextCard();
 }
 
@@ -1193,8 +1347,25 @@ window.addEventListener("offline", () => { $("offlineBadge").style.display = "in
 
 async function loadReviewForecast() {
   if (!state.backendOnline || !state.authenticated) {
-    $("forecastBox").innerHTML = [3, 1, 2, 0, 1, 2, 1].map((n, i) => `
-      <div class="forecast-col"><span class="tiny">${n}</span><div class="forecast-bar" style="height:${Math.max(6, n * 24)}px"></div><span class="tiny">D+${i}</span></div>
+    const today = new Date();
+    const todayIso = today.toISOString().slice(0, 10);
+    const cards = state.studySets.flatMap((s) => s.cards || []);
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const iso = new Date(today.getTime() + i * 86400000).toISOString().slice(0, 10);
+      const count = cards.filter((c) => {
+        const d = c.due_on || todayIso;
+        return d === iso || (i === 0 && d < todayIso);
+      }).length;
+      return { date: iso, count };
+    });
+    const maxVal = Math.max(1, ...days.map((d) => d.count));
+    $("forecastMeta").textContent = `${days[0]?.count || 0} due today · Offline SM-2`;
+    $("forecastBox").innerHTML = days.map((d, i) => `
+      <div class="forecast-col" title="${escapeHTML(d.date)}: ${d.count} due">
+        <span class="tiny">${d.count}</span>
+        <div class="forecast-bar" style="height:${Math.max(6, Math.round((d.count / maxVal) * 70))}px"></div>
+        <span class="tiny">${i === 0 ? "Today" : escapeHTML(d.date.slice(5))}</span>
+      </div>
     `).join("");
     return;
   }
@@ -1270,9 +1441,35 @@ async function submitFeynman() {
   const text = $("feynmanInput").value.trim();
   if (text.length < 8) return notify("Write or speak a full sentence first.");
 
-  const res = (state.backendOnline && state.authenticated)
-    ? await api("explain", { concept_id: concept.id, concept: concept.name, text })
-    : { score: 72, correct_points: ["Clear intuition"], gaps: ["Connect edge cases"], misconceptions: [], follow_up_question: `Give one example of ${concept.name}.`, xp_gained: 15, concept_mastery: 72 };
+  let res;
+  if (state.backendOnline && state.authenticated) {
+    res = await api("explain", { concept_id: concept.id, concept: concept.name, text });
+  } else {
+    const refTokens = [...new Set((`${concept.name} ${concept.summary || ""}`.toLowerCase().match(/\b[a-z][a-z0-9\-]{2,}\b/g) || []).filter((t) => !STOPWORDS.has(t)))].slice(0, 8);
+    const low = text.toLowerCase();
+    const covered = refTokens.filter((t) => low.includes(t));
+    const missing = refTokens.filter((t) => !low.includes(t));
+    const words = text.split(/\s+/).length;
+    const cov = refTokens.length ? covered.length / refTokens.length : 0.5;
+    const hasAnalogy = /\b(like|imagine|for example|such as|similar to|acts like|think of)\b/.test(low);
+    let score = Math.round(28 + cov * 50 + (hasAnalogy ? 12 : 0) + (words >= 12 ? 10 : Math.min(8, words * 0.6)));
+    if (words < 6) score = Math.min(score, 26);
+    score = Math.max(15, Math.min(96, score));
+    concept.mastery_score = Math.round((Number(concept.mastery_score || 0) + score) / 2);
+    state.user._localFeynman = (state.user._localFeynman || 1) + 1;
+    state.user.total_xp = (state.user.total_xp || 0) + (score >= 70 ? 20 : 10);
+    saveLocalFallback();
+    res = {
+      score,
+      strength_tag: score >= 80 ? "Feynman Ready" : score >= 58 ? "Growing Clarity" : "Needs Grounding",
+      correct_points: covered.length ? covered.slice(0, 4).map((t) => `Connected '${t}'`) : ["Plain-language attempt logged."],
+      gaps: missing.slice(0, 4).map((t) => `Connect '${t}'`),
+      misconceptions: words < 8 ? ["Too brief — explain cause and effect."] : [],
+      follow_up_question: missing[0] ? `How does '${missing[0]}' fit into ${concept.name}?` : `Give one real-world example of ${concept.name}.`,
+      xp_gained: score >= 70 ? 20 : 10,
+      concept_mastery: concept.mastery_score
+    };
+  }
 
   $("feynmanResult").innerHTML = `
     <div class="card-subtle" style="display:flex;gap:14px;align-items:flex-start">
@@ -1290,6 +1487,7 @@ async function submitFeynman() {
     </div>
   `;
   if (state.backendOnline && state.authenticated) await loadStatsAndDashboard();
+  else { renderLocalStatsFallback(); renderMiniGraph(); }
 }
 
 /* ---------- Hero Knowledge Map (vis-network CDN + Canvas Fallback) ---------- */
@@ -1311,14 +1509,21 @@ function inspectMapNode(nodeObj) {
         <div class="tiny" style="margin-top:4px">${escapeHTML(nodeObj.summary || "")}</div>
       </div>
       <div class="weak-actions">
-        <button type="button" class="btn small" onclick="goConceptCards(${set.id}, '${escapeHTML(nodeObj.name)}')">Review Cards</button>
-        <button type="button" class="btn secondary small" onclick="goConceptExplain(${set.id}, ${nodeObj.id}, '${escapeHTML(nodeObj.name)}')">Explain Back</button>
-        <button type="button" class="btn ghost small" onclick="showPage('arena');$('examSubject').value='${escapeHTML(subj)}';startExamSession()">Quick Quiz</button>
+        <button type="button" class="btn small" onclick="goConceptCards(${set.id}, ${jsArg(nodeObj.name)})">Review Cards</button>
+        <button type="button" class="btn secondary small" onclick="goConceptExplain(${set.id}, ${nodeObj.id}, ${jsArg(nodeObj.name)})">Explain Back</button>
+        <button type="button" class="btn ghost small" onclick="quickQuizSubject(${jsArg(subj)})">Quick Quiz</button>
         ${room ? `<button type="button" class="btn ghost small" onclick="goConceptRoom(${room.id})">Study Circle</button>` : ""}
-        <button type="button" class="btn ghost small" onclick="goConceptTutor('${escapeHTML(subj)}')">Find Tutor</button>
+        <button type="button" class="btn ghost small" onclick="goConceptTutor(${jsArg(subj)})">Find Tutor</button>
       </div>
     </div>
   `;
+}
+
+function quickQuizSubject(subj) {
+  showPage("arena");
+  const sel = $("examSubject");
+  sel.value = [...sel.options].some((o) => o.value === subj) ? subj : "All";
+  startExamSession();
 }
 
 async function renderKnowledgeMap() {
@@ -1569,6 +1774,7 @@ async function joinAndLoadRoom(rid, silent) {
   state.messages = state._localMsgs[rid] || [];
   renderRooms();
   renderChatMessages(true);
+  renderLocalPolls();
 }
 
 function syncRoomPomodoroUI(room) {
@@ -1579,13 +1785,25 @@ function syncRoomPomodoroUI(room) {
     $("roomPomodoroDisplay").textContent = "25:00";
     return;
   }
+  const calcLeft = () => {
+    const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(room.pomodoro_started_at)) / 1000));
+    return Math.max(0, (room.pomodoro_duration_sec || 1500) - elapsed);
+  };
+  let wasRunning = calcLeft() > 0;
   const tick = () => {
-    const elapsed = Math.max(1, Math.floor((Date.now() - Date.parse(room.pomodoro_started_at)) / 1000));
-    const left = Math.max(0, (room.pomodoro_duration_sec || 1500) - elapsed);
+    const left = calcLeft();
     const m = Math.floor(left / 60);
     const s = left % 60;
     $("roomPomodoroDisplay").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    if (left <= 0) clearInterval(state.roomPomodoroTimerId);
+    if (left <= 0) {
+      clearInterval(state.roomPomodoroTimerId);
+      if (wasRunning) {
+        wasRunning = false;
+        room.focus_active = 0;
+        btn.classList.remove("on");
+        commitFocusMinutes(Math.max(1, Math.round((room.pomodoro_duration_sec || 1500) / 60)), `Circle Sprint · ${room.name}`);
+      }
+    }
   };
   tick();
   state.roomPomodoroTimerId = setInterval(tick, 1000);
@@ -1593,7 +1811,16 @@ function syncRoomPomodoroUI(room) {
 
 async function toggleRoomPomodoro() {
   const r = state.rooms.find((x) => x.id === state.activeRoomId);
-  if (!r || !state.backendOnline) return;
+  if (!r) return;
+  if (!state.backendOnline) {
+    r.focus_active = r.focus_active && r.pomodoro_started_at ? 0 : 1;
+    r.pomodoro_started_at = r.focus_active ? new Date().toISOString() : null;
+    r.pomodoro_duration_sec = 1500;
+    saveLocalFallback();
+    syncRoomPomodoroUI(r);
+    notify(r.focus_active ? "Synced 25-min room Pomodoro started." : "Room Pomodoro paused.");
+    return;
+  }
   const action = r.focus_active ? "stop" : "start";
   const res = await api(`rooms/${r.id}/pomodoro`, { action, duration_sec: 1500 });
   r.focus_active = res.focus_active ? 1 : 0;
@@ -1642,16 +1869,28 @@ function revealSocraticAnswer(mid) {
 
 function formatChatBody(text) {
   let safe = escapeHTML(text);
-  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="chat-code"><code>${code.trim()}</code></pre>`);
+  const blocks = [];
+  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) => {
+    blocks.push(`<pre class="chat-code"><code>${code.trim()}</code></pre>`);
+    return `__CODEBLOCK_${blocks.length - 1}__`;
+  });
   safe = safe.replace(/`([^`\n]+)`/g, (_, code) => `<code class="inline-code">${code}</code>`);
+  safe = safe.replace(/\n/g, "<br>");
+  blocks.forEach((b, idx) => { safe = safe.replace(`__CODEBLOCK_${idx}__`, b); });
   return safe;
 }
 
-async function loadRoomPolls() {
+function renderLocalPolls() {
   const area = $("roomPollArea");
-  if (!area || !state.activeRoomId || !state.backendOnline || !state.authenticated) return;
-  const polls = await api(`rooms/${state.activeRoomId}/polls`);
-  area.innerHTML = polls.slice(0, 2).map((p) => `
+  if (!area || state.backendOnline) return;
+  const polls = (state._localPolls || {})[state.activeRoomId] || [];
+  renderPollsList(polls);
+}
+
+function renderPollsList(polls) {
+  const area = $("roomPollArea");
+  if (!area) return;
+  area.innerHTML = (polls || []).slice(0, 2).map((p) => `
     <div class="poll-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <b style="font-size:13px">Poll · ${escapeHTML(p.question)}</b>
@@ -1670,6 +1909,13 @@ async function loadRoomPolls() {
   `).join("");
 }
 
+async function loadRoomPolls() {
+  if (!state.activeRoomId) return;
+  if (!state.backendOnline || !state.authenticated) return renderLocalPolls();
+  const polls = await api(`rooms/${state.activeRoomId}/polls`);
+  renderPollsList(polls);
+}
+
 function openCreatePollModal() {
   if (!state.activeRoomId) return notify("Join a Study Circle first.");
   $("pollQuestionInput").value = "";
@@ -1684,7 +1930,16 @@ async function submitCreatePoll() {
   const question = $("pollQuestionInput").value.trim();
   const options = [$("pollOpt1").value, $("pollOpt2").value, $("pollOpt3").value, $("pollOpt4").value].map((s) => s.trim()).filter(Boolean);
   if (!question || options.length < 2) return notify("Provide a question and at least 2 options.");
-  if (!state.backendOnline) return notify("Polls require Flask server.");
+  if (!state.backendOnline) {
+    state._localPolls = state._localPolls || {};
+    const list = state._localPolls[state.activeRoomId] || (state._localPolls[state.activeRoomId] = []);
+    list.unshift({ id: Date.now(), question, options, counts: options.map(() => 0), total_votes: 0, my_vote: null });
+    saveLocalFallback();
+    $("createPollDialog").close();
+    renderLocalPolls();
+    notify("Concept poll posted!");
+    return;
+  }
   await api(`rooms/${state.activeRoomId}/polls`, { question, options });
   $("createPollDialog").close();
   await loadRoomPolls();
@@ -1692,6 +1947,21 @@ async function submitCreatePoll() {
 }
 
 async function voteRoomPoll(pid, option_idx) {
+  if (!state.backendOnline) {
+    const list = (state._localPolls || {})[state.activeRoomId] || [];
+    const poll = list.find((p) => p.id === pid);
+    if (!poll) return;
+    if (poll.my_vote !== null && poll.my_vote !== undefined) {
+      poll.counts[poll.my_vote] = Math.max(0, (poll.counts[poll.my_vote] || 0) - 1);
+    } else {
+      poll.total_votes += 1;
+    }
+    poll.my_vote = option_idx;
+    poll.counts[option_idx] = (poll.counts[option_idx] || 0) + 1;
+    saveLocalFallback();
+    renderLocalPolls();
+    return;
+  }
   await api(`polls/${pid}/vote`, { option_idx });
   await loadRoomPolls();
 }
@@ -1710,7 +1980,7 @@ function renderChatMessages(forceScroll = false) {
   const box = $("chat");
   const atBottom = forceScroll || (box.scrollHeight - box.scrollTop - box.clientHeight < 90);
   box.innerHTML = state.messages.map((m) => {
-    const isMe = m.name === state.user.name;
+    const isMe = (m.user_id && m.user_id === state.user.id) || m.name === state.user.name;
     const isAI = m.msg_type === "ai" || m.name === "MindMate AI";
     return `<div class="msg ${isMe ? "me" : ""} ${isAI ? "ai" : ""}">
       <div class="msg-head"><b>${escapeHTML(m.name)}</b>${m.pinned ? `<span class="pill amber">Pinned</span>` : ""}</div>
@@ -1738,14 +2008,39 @@ async function sendMessage(ask_ai) {
     return;
   }
   const list = state._localMsgs[state.activeRoomId] || (state._localMsgs[state.activeRoomId] = []);
-  list.push({ id: Date.now(), name: state.user.name, msg_type: "chat", body, hidden_answer: "", helpful_count: 0, pinned: 0, voted: 0 });
+  list.push({ id: Date.now(), user_id: state.user.id, name: state.user.name, msg_type: "chat", body, hidden_answer: "", helpful_count: 0, pinned: 0, voted: 0 });
+  if (ask_ai) {
+    const room = state.rooms.find((x) => x.id === state.activeRoomId);
+    const isSoc = room?.mode === "socratic";
+    list.push({
+      id: Date.now() + 1,
+      name: "MindMate AI",
+      msg_type: "ai",
+      body: isSoc
+        ? `Socratic hint on “${body.slice(0, 60)}”: identify the invariant rule first, then ask what breaks if one condition changes.`
+        : `Explanation: break “${body.slice(0, 60)}” down by core definition, how it operates step-by-step, and one boundary case.`,
+      hidden_answer: isSoc ? `Full answer: define “${body.slice(0, 65)}” concretely, trace one step-by-step example, and check what removes the bottleneck.` : "",
+      helpful_count: 0,
+      pinned: 0,
+      voted: 0
+    });
+  }
   state.messages = list;
   saveLocalFallback();
   renderChatMessages(true);
 }
 
 async function endorseMessage(mid) {
-  if (!state.backendOnline) return;
+  if (!state.backendOnline) {
+    const m = state.messages.find((x) => x.id === mid);
+    if (!m || m.voted || m.name === state.user.name || m.msg_type === "ai") return notify("Already endorsed or self-vote blocked.");
+    m.voted = 1;
+    m.helpful_count = (m.helpful_count || 0) + 1;
+    saveLocalFallback();
+    renderChatMessages(false);
+    notify(`Endorsed ${m.name}! +25 XP awarded.`);
+    return;
+  }
   const r = await api(`messages/${mid}/helpful`, {});
   await loadRoomMessages(false);
   await loadLeaderboard();
@@ -1753,13 +2048,28 @@ async function endorseMessage(mid) {
 }
 
 async function togglePinMessage(mid) {
-  if (!state.backendOnline) return;
+  if (!state.backendOnline) {
+    const m = state.messages.find((x) => x.id === mid);
+    if (!m) return;
+    m.pinned = m.pinned ? 0 : 1;
+    saveLocalFallback();
+    renderChatMessages(false);
+    return;
+  }
   await api(`messages/${mid}/pin`, {});
   await loadRoomMessages(false);
 }
 
 async function summarizeCurrentRoom() {
-  if (!state.activeRoomId || !state.backendOnline) return;
+  if (!state.activeRoomId) return;
+  if (!state.backendOnline) {
+    const r = state.rooms.find((x) => x.id === state.activeRoomId);
+    const box = $("roomSummaryDrawer");
+    const pts = state.messages.filter((m) => m.msg_type !== "ai").slice(-3).map((m) => `${m.name}: ${m.body.slice(0, 110)}`);
+    box.style.display = "block";
+    box.innerHTML = `<b>Summary of ${escapeHTML(r?.name || "Circle")} (${state.messages.length} msgs)</b><ul style="padding-left:18px;margin:6px 0">${pts.map((k) => `<li class="tiny">${escapeHTML(k)}</li>`).join("")}</ul>`;
+    return;
+  }
   const res = await api(`rooms/${state.activeRoomId}/summarize`, {});
   const box = $("roomSummaryDrawer");
   box.style.display = "block";
@@ -1767,7 +2077,19 @@ async function summarizeCurrentRoom() {
 }
 
 async function makeFlashcardsFromChat() {
-  if (!state.activeRoomId || !state.backendOnline) return;
+  if (!state.activeRoomId) return;
+  if (!state.backendOnline) {
+    const r = state.rooms.find((x) => x.id === state.activeRoomId);
+    const txt = state.messages.map((m) => m.body).filter((b) => b.length > 15).join("\n");
+    if (!txt) return notify("Not enough chat messages yet.");
+    const created = localBuildSet(txt, r?.topic || "General", `${r?.name || "Circle"} Chat Deck`);
+    state.studySets.unshift(created);
+    state.activeSetId = created.id;
+    saveLocalFallback();
+    renderStudySetsUI();
+    notify(`Created "${created.title}" (${created.cards.length} cards) from chat!`);
+    return;
+  }
   const created = await api(`rooms/${state.activeRoomId}/to-flashcards`, {});
   state.studySets.unshift(created);
   state.activeSetId = created.id;
@@ -1797,28 +2119,69 @@ function startPracticeFromCurrentSet() {
   startExamSession();
 }
 
+const LOCAL_EXAM_BANK = [
+  { id: 901, subject: "Computer Science", difficulty: 1, concept: "Binary Search", q: "What is the worst-case time complexity of binary search on a sorted array?", o: ["O(1)", "O(log n)", "O(n)", "O(n log n)"], correct: 1, explanation: "Binary search halves the remaining search space on each comparison." },
+  { id: 902, subject: "Computer Science", difficulty: 2, concept: "Deadlock", q: "How does ordering resource lock acquisition globally prevent deadlock?", o: ["Breaks Mutual Exclusion", "Breaks Hold and Wait", "Breaks Circular Wait", "Enables Preemption"], correct: 2, explanation: "Acquiring locks in strict ascending order makes a cycle of waiting processes impossible." },
+  { id: 903, subject: "Computer Science", difficulty: 2, concept: "Third Normal Form (3NF)", q: "Which normal form eliminates transitive dependencies on non-prime attributes?", o: ["1NF", "2NF", "3NF", "UNF"], correct: 2, explanation: "3NF removes non-key attributes that depend on other non-key attributes." },
+  { id: 904, subject: "Computer Science", difficulty: 3, concept: "Thrashing", q: "What happens when a process spends more time swapping pages than executing instructions?", o: ["Deadlock", "Thrashing", "Starvation", "Fragmentation"], correct: 1, explanation: "Thrashing occurs when working sets exceed available physical memory frames." },
+  { id: 905, subject: "Computer Science", difficulty: 2, concept: "ACID", q: "In ACID transactions, what does Isolation guarantee?", o: ["Committed writes survive crashes", "Concurrent transactions do not corrupt intermediate views", "Tables stay normalized", "Disks are mirrored"], correct: 1, explanation: "Isolation shields concurrent transactions from observing inconsistent partial state." },
+  { id: 906, subject: "Biology", difficulty: 1, concept: "Mitochondria", q: "Which organelle is primarily responsible for producing cellular ATP?", o: ["Nucleus", "Mitochondrion", "Ribosome", "Golgi apparatus"], correct: 1, explanation: "Mitochondria generate most cellular ATP via oxidative phosphorylation." },
+  { id: 907, subject: "Biology", difficulty: 2, concept: "Mitosis", q: "How many daughter cells does a single mitotic division produce?", o: ["One", "Two", "Three", "Four"], correct: 1, explanation: "Mitosis yields two genetically identical diploid daughter cells." },
+  { id: 908, subject: "Mathematics", difficulty: 2, concept: "Eigenvalues", q: "If Av = λv for non-zero vector v, what is λ called?", o: ["Determinant", "Rank", "Eigenvalue", "Trace"], correct: 2, explanation: "An eigenvector v scales by scalar eigenvalue λ under linear map A." },
+  { id: 909, subject: "Mathematics", difficulty: 3, concept: "Bayes Theorem", q: "Which theorem updates prior probability after observing new evidence?", o: ["Central Limit Theorem", "Bayes' Theorem", "Rolle's Theorem", "Pigeonhole Principle"], correct: 1, explanation: "Bayes' Theorem computes posterior P(H|E) from likelihood P(E|H) and prior P(H)." }
+];
+
 async function startExamSession() {
   clearInterval(state.exam.timerId);
-  if (!state.backendOnline || !state.authenticated) return notify("Sign in to run server-scored adaptive exams.");
-
   const mode = $("examMode").value;
   const subj = $("examSubject").value;
-  let data;
-  if (mode === "practice_notes") {
-    const set = activeSet();
-    if (!set) return notify("Create a study set first.");
-    data = await api("exam/practice-from-notes", { set_id: set.id });
-  } else {
-    data = await api("exam/start", { subject: subj, mode, duration_sec: 300 });
-  }
 
-  state.exam.sessionId = data.session_id;
-  state.exam.totalQuestions = data.total_questions;
-  state.exam.questionNumber = data.question_number;
-  state.exam.currentQ = data.question;
-  state.exam.pickedIdx = null;
-  state.exam.expiresAt = Date.parse(data.expires_at);
-  state.exam.tabSwitches = 0;
+  if (!state.backendOnline || !state.authenticated) {
+    let qs;
+    if (mode === "practice_notes") {
+      const set = activeSet();
+      if (!set?.cards?.length) return notify("Create a study set first.");
+      const poolAns = [...new Set(set.cards.map((c) => c.answer))];
+      qs = set.cards.slice(0, 5).map((c, i) => {
+        const dist = poolAns.filter((a) => a !== c.answer).slice(0, 3);
+        while (dist.length < 3) dist.push(`Unrelated concept (${dist.length + 1})`);
+        const opts = [c.answer, ...dist];
+        const correctOpt = c.answer;
+        opts.sort(() => Math.random() - 0.5);
+        return { id: 800 + i, subject: set.subject, difficulty: 2, concept: c.concept, q: c.question, o: opts, correct: opts.indexOf(correctOpt), explanation: c.answer };
+      });
+    } else {
+      const filtered = subj === "All" ? LOCAL_EXAM_BANK : LOCAL_EXAM_BANK.filter((q) => q.subject === subj);
+      qs = (filtered.length ? filtered : LOCAL_EXAM_BANK).slice(0, 5);
+    }
+    state.exam.localMode = true;
+    state.exam.localQuestions = qs;
+    state.exam.localAnswers = [];
+    state.exam.sessionId = "local";
+    state.exam.totalQuestions = qs.length;
+    state.exam.questionNumber = 1;
+    state.exam.currentQ = qs[0];
+    state.exam.pickedIdx = null;
+    state.exam.expiresAt = Date.now() + 300000;
+    state.exam.tabSwitches = 0;
+  } else {
+    let data;
+    if (mode === "practice_notes") {
+      const set = activeSet();
+      if (!set) return notify("Create a study set first.");
+      data = await api("exam/practice-from-notes", { set_id: set.id });
+    } else {
+      data = await api("exam/start", { subject: subj, mode, duration_sec: 300 });
+    }
+    state.exam.localMode = false;
+    state.exam.sessionId = data.session_id;
+    state.exam.totalQuestions = data.total_questions;
+    state.exam.questionNumber = data.question_number;
+    state.exam.currentQ = data.question;
+    state.exam.pickedIdx = null;
+    state.exam.expiresAt = Date.parse(data.expires_at);
+    state.exam.tabSwitches = 0;
+  }
 
   $("examQuestionView").style.display = "block";
   $("examResultView").style.display = "none";
@@ -1830,6 +2193,8 @@ async function startExamSession() {
     $("examTimerPill").textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
     if (left <= 0) {
       clearInterval(state.exam.timerId);
+      $("nextQ").disabled = true;
+      $("quizFeedback").textContent = "Server timer expired — click Start New Session to retry.";
       notify("Server exam timer expired.");
     }
   }, 500);
@@ -1847,13 +2212,13 @@ function renderCurrentExamQ() {
   if (!q) return;
   state.exam.pickedIdx = null;
   setConfidence("sure");
-  $("qSubjectBadge").textContent = `${escapeHTML(q.subject)} · DIFFICULTY ${q.difficulty}/3 · ${escapeHTML(q.concept)}`;
+  $("qSubjectBadge").textContent = `${q.subject} · DIFFICULTY ${q.difficulty}/3 · ${q.concept}`;
   $("qTitle").textContent = `Question ${state.exam.questionNumber} of ${state.exam.totalQuestions}`;
   $("question").textContent = q.q;
   $("options").innerHTML = q.o.map((opt, idx) =>
     `<button type="button" class="quizopt" onclick="selectExamOpt(${idx})"><b>${String.fromCharCode(65 + idx)}.</b> <span>${escapeHTML(opt)}</span></button>`
   ).join("");
-  $("quizFeedback").textContent = "Options shuffled server-side.";
+  $("quizFeedback").textContent = state.exam.localMode ? "Standalone local check (start Flask for server timer & ranked XP)." : "Options shuffled server-side.";
   $("nextQ").disabled = true;
 }
 
@@ -1865,25 +2230,64 @@ function selectExamOpt(idx) {
 
 async function submitCurrentAnswer() {
   if (state.exam.pickedIdx === null || !state.exam.sessionId) return;
-  const res = await api("exam/answer", {
-    session_id: state.exam.sessionId,
-    question_id: state.exam.currentQ.id,
-    picked_index: state.exam.pickedIdx,
-    confidence: state.exam.currentConf
-  });
-  if (!res.done) {
-    state.exam.questionNumber = res.question_number;
-    state.exam.currentQ = res.question;
-    renderCurrentExamQ();
+  $("nextQ").disabled = true;
+
+  if (state.exam.localMode) {
+    const q = state.exam.currentQ;
+    const isCorrect = state.exam.pickedIdx === q.correct;
+    state.exam.localAnswers.push({ q, picked: state.exam.pickedIdx, isCorrect, conf: state.exam.currentConf });
+    if (state.exam.questionNumber < state.exam.totalQuestions) {
+      state.exam.questionNumber += 1;
+      state.exam.currentQ = state.exam.localQuestions[state.exam.questionNumber - 1];
+      renderCurrentExamQ();
+      return;
+    }
+    clearInterval(state.exam.timerId);
+    state.exam.sessionId = null;
+    $("examTimerPill").style.display = "none";
+    const cal = { true_mastery: 0, illusion: 0, lucky_guess: 0, aware_gap: 0 };
+    let score = 0;
+    const review = state.exam.localAnswers.map((a) => {
+      if (a.isCorrect) score += 1;
+      if (a.isCorrect && a.conf === "confident") cal.true_mastery += 1;
+      else if (a.isCorrect) cal.lucky_guess += 1;
+      else if (a.conf === "confident") cal.illusion += 1;
+      else cal.aware_gap += 1;
+      const set = activeSet();
+      const cNode = set?.concepts?.find((x) => x.name.toLowerCase() === a.q.concept.toLowerCase());
+      if (cNode) cNode.mastery_score = a.isCorrect ? Math.min(100, (cNode.mastery_score || 50) + 15) : Math.max(10, (cNode.mastery_score || 50) - 20);
+      return { subject: a.q.subject, concept: a.q.concept, question: a.q.q, options: a.q.o, picked: a.picked, correct: a.q.correct, is_correct: a.isCorrect, explanation: a.q.explanation };
+    });
+    saveLocalFallback();
+    renderExamResult({ score, total: review.length, duration_sec: 45, tab_switches: state.exam.tabSwitches, counts_for_leaderboard: false, xp: 0, calibration: cal, review });
+    renderLocalStatsFallback();
     return;
   }
-  const finalRes = await api("exam/submit", { session_id: state.exam.sessionId });
-  clearInterval(state.exam.timerId);
-  state.exam.sessionId = null;
-  $("examTimerPill").style.display = "none";
-  renderExamResult(finalRes);
-  await loadStatsAndDashboard();
-  await loadLeaderboard();
+
+  try {
+    const res = await api("exam/answer", {
+      session_id: state.exam.sessionId,
+      question_id: state.exam.currentQ.id,
+      picked_index: state.exam.pickedIdx,
+      confidence: state.exam.currentConf
+    });
+    if (!res.done) {
+      state.exam.questionNumber = res.question_number;
+      state.exam.currentQ = res.question;
+      renderCurrentExamQ();
+      return;
+    }
+    const finalRes = await api("exam/submit", { session_id: state.exam.sessionId });
+    clearInterval(state.exam.timerId);
+    state.exam.sessionId = null;
+    $("examTimerPill").style.display = "none";
+    renderExamResult(finalRes);
+    await loadStatsAndDashboard();
+    await loadLeaderboard();
+  } catch (err) {
+    $("nextQ").disabled = false;
+    throw err;
+  }
 }
 
 function renderExamResult(res) {
@@ -2000,14 +2404,19 @@ async function submitTutorApplication() {
   const price = Number($("tutorPriceInput").value || 300);
   const availability = $("tutorAvailInput").value.trim() || "Weekdays · Evenings";
   const bio = $("tutorBioInput").value.trim();
-  if (!state.backendOnline) return;
+  if (!state.backendOnline) {
+    $("applyTutorDialog").close();
+    return notify("Mentor qualification requires 2 verified Flask server exams (>=80%).");
+  }
   await api("tutors/apply", { subject, price, availability, bio });
   $("applyTutorDialog").close();
   notify("Application submitted! An Admin can verify it in the Admin panel.");
 }
 
 async function openManageSlotsModal() {
-  if (!state.backendOnline || !state.authenticated) return;
+  if (!state.backendOnline || !state.authenticated) {
+    return notify("Slot management is available with the live Flask backend.");
+  }
   const slots = await api("tutors/slots");
   $("mySlotsList").innerHTML = slots.map((s) => `<div class="task"><span>${escapeHTML(s.day_label)} · ${escapeHTML(s.time_label)}</span><span class="pill ${s.is_booked ? "amber" : "sage"}">${s.is_booked ? "Booked" : "Open"}</span></div>`).join("") || `<div class="tiny">No slots added yet.</div>`;
   $("manageSlotsDialog").showModal();
@@ -2039,8 +2448,25 @@ async function confirmTutorBooking() {
   const t = state.bookingTargetTutor;
   if (!t) return;
   const topic = $("bookTopicInput").value.trim() || "Concept Clarification";
-  const slot_id = $("bookSlotSelect").value ? Number($("bookSlotSelect").value) : null;
+  const sel = $("bookSlotSelect");
+  const slot_id = sel.value ? Number(sel.value) : null;
+  const slotText = sel.selectedOptions?.[0]?.textContent || "Flexible · 30 min";
   $("bookTutorDialog").close();
+
+  if (!state.backendOnline) {
+    if (t.id === state.user.id) return notify("Self-booking is not allowed.");
+    const newB = {
+      id: Date.now(), student_id: state.user.id, tutor_id: t.id, tutor_name: t.name, student_name: state.user.name,
+      topic, slot: slotText, amount: t.price, status: "requested", meet_link: "", reviewed: 0
+    };
+    state.bookings.unshift(newB);
+    if (slot_id && Array.isArray(t.slots)) t.slots = t.slots.filter((s) => s.id !== slot_id);
+    saveLocalFallback();
+    renderTutors();
+    renderBookings();
+    notify(`Requested session with ${t.name}. Click "Confirm & Jitsi" to generate meet link!`);
+    return;
+  }
 
   const order = await api("bookings", { tutor_id: t.id, topic, slot_id });
   await loadTutorsAndBookings();
@@ -2058,6 +2484,16 @@ async function confirmTutorBooking() {
 }
 
 async function confirmBookingDemo(bid) {
+  if (!state.backendOnline) {
+    const b = state.bookings.find((x) => x.id === bid);
+    if (!b) return;
+    b.status = "confirmed";
+    b.meet_link = b.meet_link || `https://meet.jit.si/mindmate-${Math.random().toString(36).slice(2, 8)}`;
+    saveLocalFallback();
+    renderBookings();
+    notify(`Session confirmed! Jitsi link: ${b.meet_link}`);
+    return;
+  }
   const r = await api(`bookings/${bid}/confirm`, {});
   await loadTutorsAndBookings();
   notify(`Session confirmed! Jitsi link: ${r.meet_link}`);
@@ -2071,6 +2507,26 @@ function openRateModal(bid) {
 async function submitBookingReview() {
   const bid = state.ratingTargetBookingId;
   if (!bid) return;
+  if (!state.backendOnline) {
+    const b = state.bookings.find((x) => x.id === bid);
+    const rating = Number($("reviewRating").value);
+    if (b) {
+      b.status = "completed";
+      b.reviewed = 1;
+      const tut = state.tutors.find((t) => t.id === b.tutor_id);
+      if (tut) {
+        const prev = Number(tut.sessions_completed || 0);
+        tut.avg_rating = Number((((Number(tut.avg_rating || 0) * prev) + rating) / (prev + 1)).toFixed(1));
+        tut.sessions_completed = prev + 1;
+      }
+      saveLocalFallback();
+      renderTutors();
+      renderBookings();
+    }
+    $("rateBookingDialog").close();
+    notify("Session completed and mentor rated!");
+    return;
+  }
   await api(`bookings/${bid}/complete`, { rating: Number($("reviewRating").value), comment: $("reviewComment").value.trim() });
   $("rateBookingDialog").close();
   await loadTutorsAndBookings();
@@ -2078,6 +2534,16 @@ async function submitBookingReview() {
 }
 
 async function declineBookingDemo(bid) {
+  if (!state.backendOnline) {
+    const b = state.bookings.find((x) => x.id === bid);
+    if (b) {
+      b.status = "declined";
+      saveLocalFallback();
+      renderBookings();
+    }
+    notify("Session request declined/cancelled.");
+    return;
+  }
   await api(`bookings/${bid}/decline`, {});
   await loadTutorsAndBookings();
   notify("Session request declined/cancelled.");
@@ -2130,15 +2596,17 @@ function updateNotifBadge(count) {
 }
 
 async function openNotificationsModal() {
+  let notifs;
   if (!state.backendOnline || !state.authenticated) {
-    $("notifList").innerHTML = `<div class="empty-state">Sign in to view live notifications.</div>`;
-    $("notifDialog").showModal();
-    return;
+    notifs = state._localNotifs || [];
+    updateNotifBadge(notifs.filter((n) => !n.is_read).length);
+  } else {
+    const data = await api("notifications");
+    notifs = data.notifications || [];
+    updateNotifBadge(data.unread_count);
   }
-  const data = await api("notifications");
-  updateNotifBadge(data.unread_count);
-  $("notifList").innerHTML = data.notifications.length ? data.notifications.map((n) => `
-    <div class="task" style="cursor:pointer;opacity:${n.is_read ? 0.65 : 1}" onclick="jumpNotif('${escapeHTML(n.link_page)}', ${n.id})">
+  $("notifList").innerHTML = notifs.length ? notifs.map((n) => `
+    <div class="task" style="cursor:pointer;opacity:${n.is_read ? 0.65 : 1}" onclick="jumpNotif(${jsArg(n.link_page)}, ${n.id})">
       <div>
         <b>${escapeHTML(n.title)}</b>
         <div class="tiny">${escapeHTML(n.body)}</div>
@@ -2150,7 +2618,13 @@ async function openNotificationsModal() {
 }
 
 async function markAllNotifsRead() {
-  if (!state.backendOnline) return;
+  if (!state.backendOnline) {
+    (state._localNotifs || []).forEach((n) => { n.is_read = 1; });
+    saveLocalFallback();
+    updateNotifBadge(0);
+    openNotificationsModal();
+    return;
+  }
   await api("notifications/read", {});
   updateNotifBadge(0);
   openNotificationsModal();
@@ -2158,15 +2632,23 @@ async function markAllNotifsRead() {
 
 async function jumpNotif(page, nid) {
   $("notifDialog").close();
-  if (state.backendOnline) await api("notifications/read", { id: nid }).catch(() => {});
+  if (state.backendOnline) {
+    await api("notifications/read", { id: nid }).catch(() => {});
+  } else {
+    const item = (state._localNotifs || []).find((n) => n.id === nid);
+    if (item) item.is_read = 1;
+    saveLocalFallback();
+  }
   showPage(page || "home");
   loadStatsAndDashboard();
 }
 
 /* ---------- Admin Verification Panel ---------- */
 async function loadAdminTutors() {
-  if (!state.user.is_admin || !state.backendOnline) return;
-  const rows = await api("admin/tutors");
+  if (!state.user.is_admin) return;
+  const rows = state.backendOnline
+    ? await api("admin/tutors")
+    : (state._localAdminTutors || []);
   $("adminTutorList").innerHTML = rows.map((t) => `
     <div class="task">
       <div>
@@ -2183,6 +2665,22 @@ async function loadAdminTutors() {
 }
 
 async function adminVerify(uid, verified) {
+  if (!state.backendOnline) {
+    const t = (state._localAdminTutors || []).find((x) => x.id === uid);
+    if (t) {
+      t.verified = verified ? 1 : 0;
+      if (verified && !state.tutors.some((x) => x.id === uid)) {
+        state.tutors.push({ id: t.id, name: t.name, role_title: "Verified Peer Mentor", subjects: t.subjects, bio: t.bio, availability: "Weekends · 5 PM", price: t.price, avg_rating: 0, sessions_completed: 0, slots: [{ id: Date.now(), day_label: "Sunday", time_label: "5:00 PM" }] });
+      } else if (!verified) {
+        state.tutors = state.tutors.filter((x) => x.id !== uid);
+      }
+      saveLocalFallback();
+      loadAdminTutors();
+      renderTutors();
+    }
+    notify(verified ? "Tutor verified!" : "Tutor verification revoked.");
+    return;
+  }
   await api(`admin/tutors/${uid}/verify`, { verified });
   await loadAdminTutors();
   await loadTutorsAndBookings();

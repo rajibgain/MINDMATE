@@ -26,6 +26,11 @@ STOPWORDS = {
     "makes", "make", "made", "allows", "allow", "allowed", "reduces", "reduce",
     "halves", "half", "process", "called", "known", "given", "gives", "takes",
     "wait", "waits", "waiting", "happens", "happen", "maps", "map", "divides",
+    "occurs", "occur", "energy", "growth", "change", "area", "organelle",
+    "scalar", "transformation", "instantaneous", "system", "rate", "interval",
+    "value", "values", "array", "number", "numbers", "molecule", "molecules",
+    "speeds", "lowers", "updates", "measures", "computes", "guarantees",
+    "properties", "catalysts", "concept", "time", "space", "half", "four",
 }
 
 
@@ -41,26 +46,34 @@ def _clean_sentences(notes: str) -> list[str]:
     return cleaned
 
 
+def _clean_json_text(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+    return text
+
+
 def _extract_key_terms(notes: str, limit: int = 14) -> list[str]:
     freq: dict[str, int] = {}
     display_map: dict[str, str] = {}
 
     for match in re.finditer(
-        r"(?:^|\n|\.\s+)([A-Z][A-Za-z0-9\-/() ]{2,36}?)(?:\s*[:\-–]|\s+(?:is|are|refers to|means|stores|converts|produces))",
+        r"(?:^|\n|\.\s+)([A-Z][A-Za-z0-9\-/() ]{1,36}?)(?:\s*[:\-–]|\s+(?:is|are|refers to|means|stores|converts|produces|occurs|happens|maps|divides|reduces|translates|lowers|measures|computes|updates|guarantees)\b)",
         notes,
     ):
         phrase = match.group(1).strip()
         low = phrase.lower()
-        if low not in STOPWORDS and 1 <= len(phrase.split()) <= 4:
-            freq[low] = freq.get(low, 0) + 5
+        if low not in STOPWORDS and not low.endswith("ly") and 1 <= len(phrase.split()) <= 4:
+            freq[low] = freq.get(low, 0) + 6
             display_map.setdefault(low, phrase)
 
     for token in re.findall(r"\b[A-Za-z][A-Za-z0-9\-]{2,}\b", notes):
         low = token.lower()
-        if low in STOPWORDS or low.isdigit():
+        if low in STOPWORDS or low.isdigit() or low.endswith("ly"):
             continue
-        freq[low] = freq.get(low, 0) + (2 if token[0].isupper() else 1)
-        display_map.setdefault(low, token)
+        if token[0].isupper():
+            freq[low] = freq.get(low, 0) + 3
+            display_map.setdefault(low, token)
 
     ranked = sorted(freq.items(), key=lambda item: (-item[1], -len(item[0]), item[0]))
     return [display_map[k] for k, _ in ranked[:limit]]
@@ -79,20 +92,31 @@ def _sentence_to_card(sentence: str, terms: list[str], idx: int) -> dict[str, st
         }
 
     m_def = re.match(
-        r"^([A-Za-z0-9 \-_/()]{2,48}?)\s+(is|are|refers to|means|represents|acts as)\s+(.+)$",
+        r"^([A-Za-z0-9 \-_/()]{2,48}?)\s+(is|are|refers to|means|represents|acts as|occurs|occur|happens|happen|maps|map|divides|divide|reduces|reduce|translates|translate|lowers|lower|stores|store|produces|produce|measures|measure|computes|compute|updates|update|guarantees|guarantee|speeds up)\s+(.+)$",
         sentence,
         re.IGNORECASE,
     )
-    if m_def and len(m_def.group(1).split()) <= 5:
-        term = m_def.group(1).strip()
+    if m_def and len(m_def.group(1).split()) <= 4:
+        raw_term = m_def.group(1).strip()
+        # Trim trailing generic nouns like "ACID properties" or "Enzyme catalysts" -> first capitalized anchor when clearer
+        words = raw_term.split()
+        if len(words) == 2 and words[1].lower() in STOPWORDS:
+            raw_term = words[0]
         verb = m_def.group(2).lower()
         rest = m_def.group(3).strip()
         q_prefix = "What are" if verb == "are" else "What is"
+        if verb in {"is", "are", "refers to", "means", "represents", "acts as"}:
+            return {
+                "concept": raw_term,
+                "question": f"{q_prefix} {raw_term}?",
+                "answer": f"{raw_term} {verb} {rest}",
+                "card_type": "definition",
+            }
         return {
-            "concept": term,
-            "question": f"{q_prefix} {term}?",
-            "answer": f"{term} {verb} {rest}",
-            "card_type": "definition",
+            "concept": raw_term,
+            "question": f"How does {raw_term} work?",
+            "answer": sentence,
+            "card_type": "concept",
         }
 
     matched_term = next((t for t in terms if re.search(rf"\b{re.escape(t)}\b", sentence, re.I)), None)
@@ -133,10 +157,12 @@ def _build_concepts_and_edges(
     for t in terms:
         if len(concepts) >= 12:
             break
-        if t.lower() not in seen:
-            seen.add(t.lower())
-            ctx = next((s for s in sentences if re.search(rf"\b{re.escape(t)}\b", s, re.I)), "")
-            concepts.append({"name": t[:56], "summary": ctx[:240] or f"Key concept: {t}"})
+        tl = t.lower()
+        if tl in seen or any(tl in existing for existing in seen):
+            continue
+        seen.add(tl)
+        ctx = next((s for s in sentences if re.search(rf"\b{re.escape(t)}\b", s, re.I)), "")
+        concepts.append({"name": t[:56], "summary": ctx[:240] or f"Key concept: {t}"})
 
     concepts = concepts[:15]
     names = [c["name"] for c in concepts]
@@ -205,7 +231,7 @@ def generate_study_artifacts(
         try:
             raw = gemini_fn(prompt, True)
             if raw:
-                parsed = json.loads(raw)
+                parsed = json.loads(_clean_json_text(raw))
                 raw_cards = parsed.get("cards") if isinstance(parsed, dict) else []
                 cards = []
                 for item in (raw_cards or [])[:12]:
@@ -302,7 +328,7 @@ def evaluate_explain(
         try:
             raw = gemini_fn(prompt, True)
             if raw:
-                data = json.loads(raw)
+                data = json.loads(_clean_json_text(raw))
                 score = max(0, min(100, int(data.get("score", 70))))
                 return {
                     "score": score,
@@ -397,7 +423,7 @@ def generate_practice_questions_from_notes(
         try:
             raw = gemini_fn(prompt, True)
             if raw:
-                items = json.loads(raw)
+                items = json.loads(_clean_json_text(raw))
                 out = []
                 for it in (items if isinstance(items, list) else [])[:5]:
                     opts = [str(o) for o in (it.get("options") or [])][:4]
@@ -417,10 +443,10 @@ def generate_practice_questions_from_notes(
 
     artifacts = generate_study_artifacts(clean_notes, subject=subject, language=language)
     cards = artifacts["cards"]
-    all_answers = [c["answer"] for c in cards]
+    all_answers = list(dict.fromkeys(c["answer"] for c in cards))
     out: list[dict[str, Any]] = []
     for i, c in enumerate(cards[:5]):
-        distractors = [a for j, a in enumerate(all_answers) if j != i][:3]
+        distractors = [a for a in all_answers if a != c["answer"]][:3]
         while len(distractors) < 3:
             distractors.append(f"Unrelated mechanism ({len(distractors) + 1})")
         opts = [c["answer"], *distractors]
@@ -453,7 +479,7 @@ def summarize_chat_messages(
         try:
             raw = gemini_fn(prompt, True)
             if raw:
-                data = json.loads(raw)
+                data = json.loads(_clean_json_text(raw))
                 return {
                     "summary": str(data.get("summary") or ""),
                     "key_points": [str(x) for x in (data.get("key_points") or [])[:5]],

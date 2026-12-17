@@ -1,4 +1,4 @@
-const CACHE_NAME = "mindmate-shell-v8";
+const CACHE_NAME = "mindmate-shell-v9";
 const SHELL_ASSETS = ["/", "/styles.css", "/app.js", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
@@ -19,7 +19,24 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET" || req.url.includes("/api/") || req.url.includes("/socket.io/")) {
+  if (req.method !== "GET" || req.url.includes("/socket.io/")) {
+    return;
+  }
+  const url = new URL(req.url);
+  if (url.pathname.startsWith("/api/")) {
+    if (url.pathname === "/api/study-sets" || url.pathname === "/api/review/today") {
+      event.respondWith(
+        fetch(req)
+          .then((res) => {
+            if (res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => caches.match(req))
+      );
+    }
     return;
   }
   event.respondWith(

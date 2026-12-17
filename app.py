@@ -39,6 +39,13 @@ socketio = SocketIO(cors_allowed_origins="*", async_mode="threading")
 _ROOM_PRESENCE: dict[int, dict[str, str]] = {}
 
 
+def _safe_json_loads(raw: str) -> Any:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+    return json.loads(text)
+
+
 def gemini_call(contents: Any, as_json: bool = False) -> str | None:
     """Call Google Gemini API safely with default model fallback."""
     if not os.environ.get("GEMINI_API_KEY"):
@@ -71,6 +78,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         "flashcards": [
             ("concept_id", "INTEGER"),
             ("due_on", "TEXT NOT NULL DEFAULT '2026-01-01'"),
+            ("last_reviewed_on", "TEXT DEFAULT NULL"),
         ],
         "rooms": [
             ("mode", "TEXT NOT NULL DEFAULT 'normal'"),
@@ -175,6 +183,13 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
             expected = session.get("csrf_token", "")
             if not expected or not sent or not hmac.compare_digest(sent, expected):
                 abort(403, description="Missing or invalid CSRF token.")
+            if (
+                request.method in {"POST", "PUT", "PATCH"}
+                and request.data
+                and not request.is_json
+                and not (request.mimetype or "").startswith("multipart/form-data")
+            ):
+                abort(415, description="Content-Type must be application/json.")
 
     @app.after_request
     def apply_security_headers(resp):
@@ -202,6 +217,12 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     @app.errorhandler(429)
     def handle_rate_limit(err):
         return jsonify({"error": "Rate limit exceeded. Please slow down briefly.", "code": 429}), 429
+
+    def _safe_int(val: Any, field: str = "id") -> int:
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            abort(400, description=f"Invalid integer for field: {field}")
 
     def json_body(*required_keys: str) -> dict[str, Any]:
         data = request.get_json(silent=True) or {}
@@ -262,7 +283,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         rows = query_rows(
             "SELECT DISTINCT d FROM ("
             "  SELECT taken_on AS d FROM attempts WHERE user_id = ? "
-            "  UNION SELECT DATE(due_at) AS d FROM flashcards f JOIN study_sets s ON s.id = f.set_id WHERE s.user_id = ? AND f.last_rating IS NOT NULL "
+            "  UNION SELECT last_reviewed_on AS d FROM flashcards f JOIN study_sets s ON s.id = f.set_id WHERE s.user_id = ? AND f.last_reviewed_on IS NOT NULL "
             "  UNION SELECT DATE(sent_at) AS d FROM messages WHERE user_id = ? "
             "  UNION SELECT logged_on AS d FROM focus_logs WHERE user_id = ?"
             ") WHERE d IS NOT NULL ORDER BY d DESC",
@@ -287,6 +308,13 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
             "WHERE s.user_id = ? AND (f.concept_id = ? OR LOWER(f.concept) = LOWER(?))",
             uid, concept_id or -1, concept_name,
         )
+        if not cards and concept_name:
+            like_pat = f"%{concept_name.lower()}%"
+            cards = query_rows(
+                "SELECT f.mastered, f.interval_days FROM flashcards f JOIN study_sets s ON s.id = f.set_id "
+                "WHERE s.user_id = ? AND (LOWER(f.question) LIKE ? OR LOWER(f.answer) LIKE ?)",
+                uid, like_pat, like_pat,
+            )
         card_score = None
         if cards:
             vals = [100.0 if c["mastered"] or (c["interval_days"] or 0) >= 21 else min(85.0, (c["interval_days"] or 0) * 4.0) for c in cards]
@@ -586,6 +614,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         return {"ok": True}
 
     @app.post("/api/demo-login")
+    @limiter.limit("20 per minute")
     def demo_login():
         role = str((request.get_json(silent=True) or {}).get("role") or "student")
         if role == "admin":
@@ -799,7 +828,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     def mark_notifications_read():
         d = request.get_json(silent=True) or {}
         if d.get("id"):
-            run_sql("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?", int(d["id"]), session["uid"])
+            run_sql("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?", _safe_int(d["id"], "id"), session["uid"])
         else:
             run_sql("UPDATE notifications SET is_read = 1 WHERE user_id = ?", session["uid"])
         return {"ok": True}
@@ -994,11 +1023,12 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         if not rows:
             abort(404, description="Flashcard not found.")
         card = rows[0]
+        today = datetime.now(timezone.utc).date().isoformat()
         next_state = apply_sm2(card, grade)
         run_sql(
-            "UPDATE flashcards SET reps=?, interval_days=?, ease=?, mastered=?, last_rating=?, due_on=?, due_at=? WHERE id=?",
+            "UPDATE flashcards SET reps=?, interval_days=?, ease=?, mastered=?, last_rating=?, due_on=?, due_at=?, last_reviewed_on=? WHERE id=?",
             next_state["reps"], next_state["interval_days"], next_state["ease"],
-            next_state["mastered"], next_state["last_rating"], next_state["due_on"], next_state["due_at"], cid,
+            next_state["mastered"], next_state["last_rating"], next_state["due_on"], next_state["due_at"], today, cid,
         )
 
         xp_gained = 0
@@ -1018,20 +1048,21 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         if not text:
             abort(400, description="Explanation text is required.")
 
-        concept_id = d.get("concept_id")
+        concept_id = _safe_int(d["concept_id"], "concept_id") if d.get("concept_id") is not None else None
         concept_name = str(d.get("concept") or "").strip()
         reference = str(d.get("reference") or "").strip()
-        set_id = d.get("set_id")
+        set_id = _safe_int(d["set_id"], "set_id") if d.get("set_id") is not None else None
 
         if concept_id:
             c_rows = query_rows(
-                "SELECT c.*, s.user_id FROM concepts c JOIN study_sets s ON s.id = c.set_id WHERE c.id = ?",
-                int(concept_id),
+                "SELECT c.*, s.user_id, s.source_notes FROM concepts c JOIN study_sets s ON s.id = c.set_id WHERE c.id = ?",
+                concept_id,
             )
             if not c_rows or c_rows[0]["user_id"] != session["uid"]:
                 abort(404, description="Concept not found.")
             concept_name = c_rows[0]["name"]
-            reference = reference or c_rows[0]["summary"]
+            if not reference:
+                reference = f"{c_rows[0]['summary']}\n{c_rows[0]['source_notes'][:1200]}".strip()
             set_id = c_rows[0]["set_id"]
 
         if not concept_name:
@@ -1057,6 +1088,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
 
     @app.post("/api/extract")
     @login_required
+    @limiter.limit("20 per minute")
     def extract_upload():
         file = request.files.get("file")
         if not file or not file.filename:
@@ -1131,7 +1163,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
             run_sql("UPDATE rooms SET focus_active = 0, pomodoro_started_at = NULL WHERE id = ?", rid)
             payload = {"room_id": rid, "focus_active": False, "pomodoro_started_at": None, "duration_sec": 1500}
         else:
-            dur = max(60, min(3600, int(d.get("duration_sec") or 1500)))
+            dur = max(60, min(3600, _safe_int(d.get("duration_sec") or 1500, "duration_sec")))
             now_iso = datetime.now(timezone.utc).isoformat()
             run_sql(
                 "UPDATE rooms SET focus_active = 1, pomodoro_started_at = ?, pomodoro_duration_sec = ? WHERE id = ?",
@@ -1184,7 +1216,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
                     raw = gemini_call(prompt, True)
                     if raw:
                         try:
-                            parsed = json.loads(raw)
+                            parsed = _safe_json_loads(raw)
                             hint_text = str(parsed.get("hint") or hint_text)
                             full_ans = str(parsed.get("full_answer") or full_ans)
                         except Exception:
@@ -1206,7 +1238,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
 
             return {"id": mid}, 201
 
-        limit = max(1, min(100, int(request.args.get("limit", 40))))
+        limit = max(1, min(100, _safe_int(request.args.get("limit", 40), "limit")))
         before_id = request.args.get("before_id")
         if before_id and str(before_id).isdigit():
             msgs = query_rows(
@@ -1312,7 +1344,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         if not query_rows("SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?", p["room_id"], session["uid"]):
             abort(403, description="Join this room first.")
         opts = json.loads(p["options_json"])
-        idx = int(d["option_idx"])
+        idx = _safe_int(d["option_idx"], "option_idx")
         if idx < 0 or idx >= len(opts):
             abort(400, description="Invalid option index.")
         run_sql(
@@ -1364,6 +1396,14 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         for c in artifacts["concepts"]:
             cid = run_sql("INSERT INTO concepts(set_id, name, summary) VALUES(?,?,?)", sid, c["name"], c["summary"]).lastrowid
             concept_ids[c["name"].lower()] = cid
+        for edge in artifacts["edges"]:
+            s_id = concept_ids.get(edge["source"].lower())
+            t_id = concept_ids.get(edge["target"].lower())
+            if s_id and t_id and s_id != t_id:
+                run_sql(
+                    "INSERT INTO concept_edges(set_id, source_concept_id, target_concept_id, relation) VALUES(?,?,?,?)",
+                    sid, s_id, t_id, edge.get("relation", "prerequisite"),
+                )
         today = datetime.now(timezone.utc).date().isoformat()
         for card in artifacts["cards"]:
             run_sql(
@@ -1393,7 +1433,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         d = request.get_json(silent=True) or {}
         subject = str(d.get("subject") or "All").strip()
         mode = str(d.get("mode") or "adaptive").lower().strip()
-        duration_sec = max(60, min(900, int(d.get("duration_sec") or 300)))
+        duration_sec = max(60, min(900, _safe_int(d.get("duration_sec") or 300, "duration_sec")))
 
         if mode == "ranked":
             existing = query_rows(
@@ -1434,9 +1474,10 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
 
     @app.post("/api/exam/practice-from-notes")
     @login_required
+    @limiter.limit("20 per minute")
     def start_practice_from_notes():
         d = json_body("set_id")
-        sets = query_rows("SELECT * FROM study_sets WHERE id = ? AND user_id = ?", int(d["set_id"]), session["uid"])
+        sets = query_rows("SELECT * FROM study_sets WHERE id = ? AND user_id = ?", _safe_int(d["set_id"], "set_id"), session["uid"])
         if not sets:
             abort(404, description="Study set not found.")
         s = sets[0]
@@ -1489,9 +1530,9 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         d = json_body("session_id", "question_id")
         if "picked_index" not in d:
             abort(400, description="picked_index is required.")
-        sess_id = int(d["session_id"])
-        qid = int(d["question_id"])
-        picked_idx = int(d["picked_index"])
+        sess_id = _safe_int(d["session_id"], "session_id")
+        qid = _safe_int(d["question_id"], "question_id")
+        picked_idx = _safe_int(d["picked_index"], "picked_index")
         conf = str(d.get("confidence") or "sure").lower()
 
         rows = query_rows("SELECT * FROM exam_sessions WHERE id = ? AND user_id = ?", sess_id, session["uid"])
@@ -1511,6 +1552,12 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         opt_maps = json.loads(sess["option_maps_json"])
         answers = json.loads(sess["answers_json"])
         conf_map = json.loads(sess["confidence_json"])
+
+        if str(qid) in answers:
+            abort(409, description="Question already answered.")
+        perm = opt_maps.get(str(qid), [])
+        if picked_idx < 0 or picked_idx >= len(perm):
+            abort(400, description="Invalid picked_index for this question.")
 
         answers[str(qid)] = picked_idx
         conf_map[str(qid)] = conf
@@ -1565,7 +1612,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     @login_required
     def log_tab_switch():
         d = json_body("session_id")
-        sess_id = int(d["session_id"])
+        sess_id = _safe_int(d["session_id"], "session_id")
         run_sql("UPDATE exam_sessions SET tab_switches = tab_switches + 1 WHERE id = ? AND user_id = ? AND status = 'active'", sess_id, session["uid"])
         rows = query_rows("SELECT tab_switches FROM exam_sessions WHERE id = ? AND user_id = ?", sess_id, session["uid"])
         return {"tab_switches": rows[0]["tab_switches"] if rows else 0}
@@ -1574,7 +1621,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     @login_required
     def submit_exam():
         d = json_body("session_id")
-        sess_id = int(d["session_id"])
+        sess_id = _safe_int(d["session_id"], "session_id")
         rows = query_rows("SELECT * FROM exam_sessions WHERE id = ? AND user_id = ?", sess_id, session["uid"])
         if not rows:
             abort(404, description="Exam session not found.")
@@ -1682,7 +1729,7 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     @login_required
     def log_focus():
         d = json_body("minutes")
-        minutes = max(1, min(180, int(d["minutes"])))
+        minutes = max(1, min(180, _safe_int(d["minutes"], "minutes")))
         label = str(d.get("label") or "Deep Study").strip()[:60]
         room_id = d.get("room_id")
         run_sql("INSERT INTO focus_logs(user_id, room_id, minutes, label) VALUES(?,?,?,?)", session["uid"], room_id, minutes, label)
@@ -1716,9 +1763,10 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         subject = str(d.get("subject") or d.get("subjects") or "").strip()[:120]
         primary_subj = subject.split("·")[0].split(",")[0].strip()
 
-        # Per-subject eligibility: >= 80% on at least 2 exams in that subject
+        # Per-subject eligibility: >= 80% on at least 2 official exams (exclude practice_notes)
         qualifying = query_rows(
             "SELECT id, score, total FROM attempts WHERE user_id = ? AND LOWER(subject) = LOWER(?) "
+            "AND counts_for_leaderboard = 1 AND mode != 'practice_notes' "
             "AND total > 0 AND (score * 100.0 / total) >= 80.0",
             session["uid"], primary_subj,
         )
@@ -1777,6 +1825,13 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
             abort(404, description="Tutor application not found.")
         now_iso = datetime.now(timezone.utc).isoformat() if approve else None
         run_sql("UPDATE tutor_profiles SET verified = ?, verified_at = ? WHERE user_id = ?", 1 if approve else 0, now_iso, tid)
+        _notify(
+            tid,
+            "tutor",
+            "Peer Mentor Verified!" if approve else "Peer Mentor Status Updated",
+            "Faculty Admin approved your mentor profile — you are now live in Peer Mentoring." if approve else "Your peer mentor listing is currently paused.",
+            "tutors",
+        )
         return {"user_id": tid, "verified": approve}
 
     @app.route("/api/bookings", methods=["GET", "POST"])
@@ -1784,21 +1839,21 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
     def bookings():
         if request.method == "POST":
             d = json_body("tutor_id")
-            tid = int(d["tutor_id"])
+            tid = _safe_int(d["tutor_id"], "tutor_id")
             if tid == session["uid"]:
                 abort(400, description="Self-booking is not allowed.")
             tutor = query_rows("SELECT price FROM tutor_profiles WHERE user_id = ? AND verified = 1", tid)
             if not tutor:
                 abort(404, description="This tutor is not verified yet.")
 
-            slot_id = d.get("slot_id")
+            slot_id = _safe_int(d["slot_id"], "slot_id") if d.get("slot_id") else None
             slot_text = str(d.get("slot") or "Flexible · 30 min").strip()[:60]
             if slot_id:
-                s_rows = query_rows("SELECT * FROM tutor_slots WHERE id = ? AND tutor_id = ? AND is_booked = 0", int(slot_id), tid)
+                s_rows = query_rows("SELECT * FROM tutor_slots WHERE id = ? AND tutor_id = ? AND is_booked = 0", slot_id, tid)
                 if not s_rows:
                     abort(409, description="Selected time slot is unavailable.")
                 slot_text = f"{s_rows[0]['day_label']} · {s_rows[0]['time_label']}"
-                run_sql("UPDATE tutor_slots SET is_booked = 1 WHERE id = ?", int(slot_id))
+                run_sql("UPDATE tutor_slots SET is_booked = 1 WHERE id = ?", slot_id)
 
             topic = str(d.get("topic") or "Concept Clarification").strip()[:120]
             amount = int(tutor[0]["price"])
@@ -1842,11 +1897,13 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         if not hmac.compare_digest(expected.encode(), str(d["razorpay_signature"]).encode()):
             abort(400, description="Invalid payment signature.")
         b_rows = query_rows(
-            "SELECT id FROM bookings WHERE order_id = ? AND student_id = ?",
+            "SELECT id, status FROM bookings WHERE order_id = ? AND student_id = ?",
             d["razorpay_order_id"], session["uid"],
         )
         if not b_rows:
             abort(404, description="Matching booking for this order was not found.")
+        if b_rows[0]["status"] != "requested":
+            abort(409, description="Booking payment was already processed or closed.")
         meet_link = f"https://meet.jit.si/mindmate-{secrets.token_hex(5)}"
         run_sql("UPDATE bookings SET status = 'paid', meet_link = ? WHERE id = ?", meet_link, b_rows[0]["id"])
         return {"status": "paid", "meet_link": meet_link}
@@ -1860,6 +1917,10 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         b = b_rows[0]
         if session["uid"] not in (b["tutor_id"], b["student_id"]):
             abort(403, description="Not authorized for this booking.")
+        if b["status"] in ("completed", "declined"):
+            abort(409, description="Cannot confirm a closed booking.")
+        if os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET") and b["status"] == "requested":
+            abort(409, description="Payment verification is required before confirming this session.")
         meet_link = b["meet_link"] or f"https://meet.jit.si/mindmate-{secrets.token_hex(5)}"
         run_sql("UPDATE bookings SET status = 'confirmed', meet_link = ? WHERE id = ?", meet_link, bid)
         _notify(b["student_id"], "booking", "Mentoring Session Confirmed", f"Your Jitsi room is ready for {b['topic']}.", "tutors")
@@ -1875,6 +1936,10 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         b = b_rows[0]
         if session["uid"] not in (b["tutor_id"], b["student_id"]):
             abort(403, description="Not authorized for this booking.")
+        if b["status"] in ("completed", "declined"):
+            abort(409, description="Cannot confirm a closed booking.")
+        if os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET") and b["status"] == "requested":
+            abort(409, description="Payment verification is required before confirming this session.")
         if b["status"] in ("completed", "declined"):
             abort(409, description="Booking is already closed.")
         run_sql("UPDATE bookings SET status = 'declined' WHERE id = ?", bid)
@@ -1893,10 +1958,12 @@ def create_app(db_path: str | None = None, testing: bool = False, ratelimit_enab
         b = b_rows[0]
         if b["student_id"] != session["uid"]:
             abort(403, description="Only the student who booked can complete and rate this session.")
+        if b["status"] not in ("confirmed", "paid", "completed"):
+            abort(409, description="Booking must be confirmed or paid before completing.")
         d = request.get_json(silent=True) or {}
         run_sql("UPDATE bookings SET status = 'completed' WHERE id = ?", bid)
         if "rating" in d:
-            rating = max(1, min(5, int(d["rating"])))
+            rating = max(1, min(5, _safe_int(d["rating"], "rating")))
             comment = str(d.get("comment") or "").strip()[:300]
             try:
                 run_sql(
