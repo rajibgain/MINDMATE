@@ -2634,7 +2634,7 @@ const SAMPLES = {
   }
 };
 
-const STOPWORDS = new Set("a an the is are was were be been being in on at to for of by with from as into and or but if then that this these those it its they their which who what when where how why can could will would should has have had do does did not no such more most some many each other than also very through between using produces produce produced converts convert converted stores store stored requires require required keeps keep kept speeds speed used use uses makes make made allows allow allowed reduces reduce halves half process called known given gives takes".split(" "));
+const STOPWORDS = new Set("a an the is are was were be been being in on at to for of by with from as into and or but if then that this these those it its they their which who what when where how why can could will would should has have had do does did not no such more most some many each other than also very through between using produces produce produced converts convert converted stores store stored requires require required keeps keep kept speeds speed used use uses makes make made allows allow allowed reduces reduce halves half process called known given gives takes wait waits waiting happens happen maps map divides occurs occur".split(" "));
 
 const state = {
   backendOnline: false,
@@ -2752,10 +2752,18 @@ function localBuildSet(notes, subject = "General", customTitle = "") {
   }
   const terms = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => disp[x[0]]);
   const cards = sents.slice(0, 10).map((sent, idx) => {
+    const today = new Date().toISOString().slice(0, 10);
     const mColon = sent.match(/^([A-Za-z0-9 \-_/()]{2,46}?)\s*[:\-–]\s+(.+)$/);
-    if (mColon) return { id: Date.now() + idx, concept: mColon[1].trim(), question: `What is ${mColon[1].trim()}?`, answer: mColon[2].trim(), card_type: "definition", mastered: 0, reps: 0, interval_days: 0, due_on: new Date().toISOString().slice(0, 10) };
-    const t = terms[idx] || `Concept ${idx + 1}`;
-    return { id: Date.now() + idx, concept: t, question: `Explain ${t} from your notes:`, answer: sent, card_type: "concept", mastered: 0, reps: 0, interval_days: 0, due_on: new Date().toISOString().slice(0, 10) };
+    if (mColon) return { id: Date.now() + idx, concept: mColon[1].trim(), question: `What is ${mColon[1].trim()}?`, answer: mColon[2].trim(), card_type: "definition", mastered: 0, reps: 0, interval_days: 0, due_on: today };
+    const mDef = sent.match(/^([A-Za-z0-9 \-_/()]{2,46}?)\s+(?:is|are|occurs|happens|maps|divides|reduces|translates|lowers|stores)\s+(.+)$/i);
+    if (mDef && mDef[1].trim().split(/\s+/).length <= 4 && !STOPWORDS.has(mDef[1].trim().toLowerCase())) {
+      const c = mDef[1].trim();
+      return { id: Date.now() + idx, concept: c, question: `Explain ${c} from your notes:`, answer: sent, card_type: "concept", mastered: 0, reps: 0, interval_days: 0, due_on: today };
+    }
+    const mCap = sent.match(/^([A-Z][A-Za-z0-9\-]*(?:\s+[A-Z][A-Za-z0-9\-]*)?)\b/);
+    const capCandidate = mCap && !STOPWORDS.has(mCap[1].toLowerCase()) ? mCap[1].trim() : "";
+    const t = capCandidate || terms[idx] || `Concept ${idx + 1}`;
+    return { id: Date.now() + idx, concept: t, question: `Explain ${t} from your notes:`, answer: sent, card_type: "concept", mastered: 0, reps: 0, interval_days: 0, due_on: today };
   });
   const concepts = [...new Set(cards.map((c) => c.concept))].slice(0, 10).map((name, i) => ({
     id: Date.now() + 100 + i, name, summary: cards.find((c) => c.concept === name)?.answer || name, mastery_score: i === 0 ? 25 : 70
@@ -2770,7 +2778,7 @@ function localBuildSet(notes, subject = "General", customTitle = "") {
 
 function seedLocalFallback() {
   try {
-    const raw = localStorage.getItem("mindmate_studio_v4");
+    const raw = localStorage.getItem("mindmate_studio_v5");
     if (raw) {
       Object.assign(state, JSON.parse(raw));
       return;
@@ -2818,7 +2826,7 @@ function seedLocalFallback() {
 
 function saveLocalFallback() {
   if (state.backendOnline) return;
-  try { localStorage.setItem("mindmate_studio_v4", JSON.stringify({ user: state.user, studySets: state.studySets, activeSetId: state.activeSetId, rooms: state.rooms, _localMsgs: state._localMsgs, bookings: state.bookings })); } catch (_) {}
+  try { localStorage.setItem("mindmate_studio_v5", JSON.stringify({ user: state.user, studySets: state.studySets, activeSetId: state.activeSetId, rooms: state.rooms, _localMsgs: state._localMsgs, bookings: state.bookings })); } catch (_) {}
 }
 
 /* ---------- Navigation, Theme, Language, Calm Mode, Command Palette ---------- */

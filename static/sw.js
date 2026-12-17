@@ -1,4 +1,4 @@
-const CACHE_NAME = "mindmate-shell-v7";
+const CACHE_NAME = "mindmate-shell-v8";
 const SHELL_ASSETS = ["/", "/styles.css", "/app.js", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
